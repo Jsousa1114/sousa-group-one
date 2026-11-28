@@ -3060,30 +3060,96 @@ function clientEdit(id) {
   for (const [key] of fields)
     $("f_" + key).value = client[key] ?? (key === "country" ? "CH" : "");
 }
+// The project sheet (« Chantiers » → « Ouvrir »): what it is, where, who, what to do next.
+function projectTile(label, icon, attrs, kind = "") {
+  return `<button type="button" class="pj-action${kind ? " " + kind : ""}" ${attrs}>${uiIcon(icon)}<span>${esc(label)}</span></button>`;
+}
+function projectDates(p) {
+  if (!p.start && !p.end) return { text: "Dates non planifiées", hint: "" };
+  const text = p.start && p.end ? `${date(p.start)} → ${date(p.end)}` : p.start ? "Début le " + date(p.start) : "Fin prévue le " + date(p.end);
+  let hint = "";
+  if (p.end && !["Terminé", "À facturer", "Annulé"].includes(p.status)) {
+    const days = Math.round((new Date(p.end + "T12:00:00Z") - new Date(today() + "T12:00:00Z")) / 86400000);
+    hint = days > 1 ? `Fin dans ${days} jours` : days === 1 ? "Fin demain" : days === 0 ? "Fin prévue aujourd’hui" : `En retard de ${-days} jour${days < -1 ? "s" : ""}`;
+    hint = `<span class="pj-due${days < 0 ? " late" : ""}">${hint}</span>`;
+  }
+  return { text, hint };
+}
 function projectModal(id) {
   const p = find("projects", id);
   if (!p) return;
+  const C = window.SGOContacts;
+  const client = p.clientId ? find("clients", p.clientId) : null;
+  const phone = client && C ? C.phones(client)[0]?.number : client?.phone;
+  const email = client && C ? C.emails(client)[0]?.address : client?.email;
+  const thread = (state.messageThreads || []).find((t) => same(t.projectId, id));
+  const progress = Math.max(0, Math.min(100, Number(p.progress) || 0));
+  const dates = projectDates(p);
+  // Colleagues this account cannot see are counted, not shown by their internal number.
+  const team = (p.team || []).map((e) => find("employees", e)?.name).filter(Boolean);
+  const hiddenTeam = (p.team || []).length - team.length;
+  const docs = (state.documents || []).filter((x) => same(x.project, id) && !x.deletedAt);
+  const invoices = (state.invoices || []).filter((i) => !i.deletedAt && (same(i.project, id) || (p.invoiceIds || []).some((x) => same(x, i.id))));
+  const quotes = (state.quotes || []).filter((q) => !q.deletedAt && same(q.project, id));
+  const canDeleteDoc = (d) => can([...ops, "hr", "accounting"]) || (can(recordDeleteRoles.documents) && same(d.uploadedBy, profile.id));
+  const actions = [
+    `<button type="button" class="pj-action main" data-pro-action="project-central" data-id="${esc(id)}">${uiIcon("folder")}<span>Fiche complète</span></button>`,
+    thread
+      ? projectTile("Discussion", "message", `data-action="chat-open-project" data-id="${esc(thread.id)}"`)
+      : can(ops)
+        ? projectTile("Créer la discussion", "message", `data-action="chat-create-project" data-id="${esc(id)}"`)
+        : "",
+    p.address ? projectTile("Y aller", "go", `data-action="go-to" data-id="${esc(p.address)}"`) : "",
+    can(ops) ? projectTile("Modifier le suivi", "edit", `data-action="project-edit" data-id="${esc(id)}"`) : "",
+    profile.role !== "client" ? projectTile("Ajouter un fichier", "paperclip", `data-action="document-form" data-id="${esc(id)}"`) : "",
+  ].filter(Boolean);
+  const info = [
+    client || p.clientId
+      ? `<div class="pj-info"><span class="pj-label">${uiIcon("user")} Client</span>${client && can(createRoles.clients) ? `<button type="button" class="link-btn pj-strong" data-action="client-card" data-id="${esc(p.clientId)}">${esc(client.name)}</button>` : `<b>${esc(name("clients", p.clientId))}</b>`}${phone ? `<a href="tel:${esc(String(phone).replace(/[^\d+]/g, ""))}">${esc(phone)}</a>` : ""}${email ? `<a href="mailto:${esc(email)}">${esc(email)}</a>` : ""}</div>`
+      : "",
+    `<div class="pj-info"><span class="pj-label">${uiIcon("pin")} Lieu du chantier</span>${p.address ? `<b>${esc(p.address)}</b>` : '<span class="muted">Adresse non indiquée</span>'}</div>`,
+    `<div class="pj-info"><span class="pj-label">${uiIcon("calendar")} Dates</span><b>${esc(dates.text)}</b>${dates.hint}</div>`,
+    `<div class="pj-info"><span class="pj-label">${uiIcon("users")} Équipe</span>${team.length || hiddenTeam ? `<ul class="pj-team">${team.map((n) => `<li><span class="pj-initial" aria-hidden="true">${esc(String(n).trim().slice(0, 1).toUpperCase())}</span>${esc(n)}</li>`).join("")}${hiddenTeam ? `<li class="pj-team-more">${team.length ? "+ " : ""}${hiddenTeam} collègue${hiddenTeam > 1 ? "s" : ""}</li>` : ""}</ul>` : '<span class="muted">Personne n’est encore affecté.</span>'}</div>`,
+  ].join("");
+  const billing =
+    invoices.length || quotes.length || can([...ops, ...fin])
+      ? `<section class="pj-section"><div class="pj-section-head"><h3>Devis et factures</h3>${can([...ops, ...fin]) ? `<button type="button" class="btn primary" data-action="project-finish" data-id="${esc(id)}">${p.status === "Terminé" ? "Facturation du chantier" : "Chantier terminé → Facturation"}</button>` : ""}</div>${
+          invoices.length || quotes.length
+            ? `<ul class="pj-list">${[...quotes.map((q) => ["quote", q, "Devis"]), ...invoices.map((i) => ["invoice", i, "Facture"])]
+                .map(
+                  ([kind, r, label]) =>
+                    `<li><span class="pj-file-icon">${uiIcon("file")}</span><span class="pj-list-main"><b>${label} ${esc(r.id)}</b><small>${esc(r.title || "")}${r.amount !== undefined ? " · " + money(r.amount) : ""}</small></span>${r.status ? badge(r.status) : ""}<button type="button" class="btn secondary" data-action="${kind}" data-id="${esc(r.id)}">Ouvrir</button></li>`,
+                )
+                .join("")}</ul>`
+            : '<p class="muted">Aucun devis ni facture pour ce chantier.</p>'
+        }</section>`
+      : "";
+  const files = `<section class="pj-section"><div class="pj-section-head"><h3>Documents et photos <span class="pj-count">${docs.length}</span></h3></div>${
+    docs.length
+      ? `<ul class="pj-list">${docs
+          .map(
+            (d) =>
+              `<li><span class="pj-file-icon">${uiIcon(/\.(jpe?g|png|webp|heic)$/i.test(d.name || "") ? "image" : "file")}</span><span class="pj-list-main"><b>${esc(d.name)}</b><small>${[d.createdAt ? date(d.createdAt) : "", d.size ? Math.ceil(d.size / 1024) + " Ko" : ""].filter(Boolean).join(" · ")}</small></span><span class="pj-list-actions"><button type="button" class="btn secondary" data-action="download" data-id="${esc(d.id)}">Télécharger</button>${canDeleteDoc(d) ? `<button type="button" class="pj-icon-btn" data-action="record-delete" data-id="documents:${esc(d.id)}" title="Supprimer ${esc(d.name)}" aria-label="Supprimer ${esc(d.name)}">${uiIcon("trash")}</button>` : ""}</span></li>`,
+          )
+          .join("")}</ul>`
+      : `<p class="muted">Aucun fichier pour l’instant. Ajoutez les plans, photos et bons de livraison du chantier.</p>`
+  }</section>`;
   modal(
     p.title,
-    `<button type="button" class="btn primary" data-pro-action="project-central" data-id="${esc(id)}">Fiche chantier centrale</button> ` +
-    (can([...ops, ...fin])
-      ? btn("Chantier terminé → Facturation", "project-finish", id, "primary")
-      : "") +
-      (p.invoiceIds || [])
-        .filter((i) => find("invoices", i))
-        .map((i) => btn("Ouvrir la facture " + i, "invoice", i))
-        .join(" ") +
-      `${p.description ? `<p>${esc(p.description)}</p>` : ""}${p.address ? `<p class="go-line"><span>${esc(p.address)}</span> ${goButton(p.address)}</p>` : ""}<p class="project-summary">${[p.clientId ? esc(name("clients", p.clientId)) : "", p.status ? badge(p.status) : "", p.start && p.end ? `${date(p.start)} – ${date(p.end)}` : p.start ? "Début " + date(p.start) : p.end ? "Fin " + date(p.end) : "", "Avancement " + esc(p.progress ?? 0) + " %"].filter(Boolean).join(" · ")}</p><p>Équipe : ${(p.team || []).map((id) => esc(name("employees", id))).join(", ") || "Non affectée"}</p><p class="profit-summary" data-profit-summary="${esc(id)}" hidden></p>${can(ops) ? btn("Modifier le suivi", "project-edit", id) + " " + btn("Supprimer le chantier", "project-delete", id, "danger") : ""} ${(() => { const thread = (state.messageThreads || []).find((t) => same(t.projectId, id)); return thread ? btn("Ouvrir la discussion", "chat-open-project", thread.id, "primary") : can(ops) ? btn("Créer la discussion chantier", "chat-create-project", id) : ""; })()}<h4 class="spaced">Documents et photos</h4>${table(
-        ["Fichier", ""],
-        state.documents
-          .filter((x) => same(x.project, id))
-          .map((d) => [
-            esc(d.name),
-            btn("Télécharger", "download", d.id) +
-              " " +
-              deleteRecordButton("documents", d),
-          ]),
-      )}<div data-trade-project="${esc(id)}"></div>`,
+    `<div class="pj-sheet" data-project="${esc(id)}">
+      <header class="pj-head">
+        <div class="pj-tags">${p.status ? badge(p.status) : ""}<span class="pj-ref">${esc(p.id)}</span>${p.company ? `<span class="pj-ref">${esc(name("companies", p.company))}</span>` : ""}</div>
+        <div class="pj-progress"><div><span>Avancement</span><b>${progress} %</b></div><progress max="100" value="${progress}" aria-label="Avancement ${progress} %"></progress></div>
+      </header>
+      ${p.description ? `<p class="pj-description preserve-lines">${esc(p.description)}</p>` : ""}
+      <nav class="pj-actions" aria-label="Actions du chantier" data-project-tools="${esc(id)}">${actions.join("")}</nav>
+      <section class="pj-infos">${info}</section>
+      <section class="pj-section pj-profit" data-profit-summary="${esc(id)}" hidden></section>
+      ${billing}
+      ${files}
+      <div data-trade-project="${esc(id)}"></div>
+      ${can(ops) ? `<footer class="pj-danger"><span class="muted">Supprimer le chantier efface aussi son suivi.</span>${btn("Supprimer le chantier", "project-delete", id, "danger")}</footer>` : ""}
+    </div>`,
   );
   window.SGOTrade?.projectModal?.(p);
   loadProfitSummary(id);
@@ -3095,7 +3161,8 @@ async function loadProfitSummary(id) {
   try {
     const { profit: f } = await api("profit/project/" + encodeURIComponent(id));
     const tone = f.margin < 0 ? "danger" : f.marginPct != null && f.marginPct < 10 ? "warning" : "ok";
-    host.innerHTML = `Ventes ${money(f.sales.salesHT)} · Coûts ${money(f.costs.total)} · <span class="status ${tone}">Marge ${money(f.margin)}${f.marginPct == null ? "" : ` (${f.marginPct} %)`}</span> <span class="muted">hors TVA</span>${f.forecast ? ` · prévue ${f.forecast.marginPct == null ? money(f.forecast.margin) : f.forecast.marginPct + " %"}` : ""} <button type="button" class="link-btn" data-pro-action="project-central" data-id="${esc(id)}">Détail</button>`;
+    const kpi = (label, value, extra = "", cls = "") => `<div class="pj-kpi${cls ? " " + cls : ""}"><span>${label}</span><b>${value}</b>${extra ? `<small>${extra}</small>` : ""}</div>`;
+    host.innerHTML = `<div class="pj-section-head"><h3>Rentabilité <small class="muted">hors TVA</small></h3><button type="button" class="link-btn" data-pro-action="project-central" data-id="${esc(id)}">Voir le détail</button></div><div class="pj-kpis">${kpi("Ventes", money(f.sales.salesHT), f.sales.remainingToInvoiceHT > 0 ? "Reste à facturer " + money(f.sales.remainingToInvoiceHT) : "")}${kpi("Coûts", money(f.costs.total), [f.costs.labourHours ? f.costs.labourHours + " h" : "", f.costs.purchasesCount ? f.costs.purchasesCount + " achat" + (f.costs.purchasesCount > 1 ? "s" : "") : ""].filter(Boolean).join(" · "))}${kpi("Marge", money(f.margin), f.marginPct == null ? "" : f.marginPct + " %", "tone-" + tone)}${f.forecast ? kpi("Marge prévue", f.forecast.marginPct == null ? money(f.forecast.margin) : f.forecast.marginPct + " %", f.forecast.hoursUsedPct != null ? f.forecast.hoursUsedPct + " % des heures prévues" : "") : ""}</div>${f.warnings?.length ? `<p class="pj-warning">${uiIcon("alert")}<span>${esc(f.warnings[0])}${f.warnings.length > 1 ? ` (+${f.warnings.length - 1})` : ""}</span></p>` : ""}`;
     host.hidden = false;
   } catch {
     host.remove();
@@ -4006,6 +4073,7 @@ document.addEventListener("click", async (e) => {
         projectModal(project.id);
       }
     } else if (a === "record-delete") {
+      const sheet = b.closest(".pj-sheet")?.dataset.project;
       const split = id.indexOf(":"),
         kind = id.slice(0, split),
         rid = id.slice(split + 1);
@@ -4022,6 +4090,7 @@ document.addEventListener("click", async (e) => {
           await api("pro/trash", { kind, id: rid });
           await refresh();
           toast("Élément déplacé dans la corbeille.");
+          if (sheet && find("projects", sheet)) projectModal(sheet);
         } else {
           const result = await mutate("record.delete", { kind, id: rid });
           if (result)
@@ -4328,7 +4397,7 @@ document.addEventListener("click", async (e) => {
         "",
         "Changer mon mot de passe",
       );
-    else if (a === "document-form")
+    else if (a === "document-form") {
       formShell(
         [
           ["company", "Entreprise", "@companies"],
@@ -4344,7 +4413,14 @@ document.addEventListener("click", async (e) => {
           '</select></label><p>Choisissez un seul dossier. PDF, image ou texte, 5 Mo maximum.</p><label>Fichier<input type="file" name="file" accept="application/pdf,image/jpeg,image/png,image/webp,text/plain" required></label>',
         "Ajouter un fichier",
       );
-    else if (a === "download") {
+      // From a project sheet: filed in that project, then back to the sheet.
+      const project = id && find("projects", id);
+      if (project) {
+        $("f_company").value = project.company;
+        $("f_project").value = project.id;
+        $("entityForm").dataset.returnProject = project.id;
+      }
+    } else if (a === "download") {
       const doc = find("documents", id),
         r = await fetch("/api/state/documents/" + encodeURIComponent(id), {
           credentials: "same-origin",
@@ -4467,6 +4543,7 @@ document.addEventListener("submit", async (e) => {
       );
       if (result && p.category === "identity")
         await employeeDetail(p.employeeId);
+      if (result && f.dataset.returnProject) projectModal(f.dataset.returnProject);
       return;
     }
     if (k === "user" && p.isEmployee === "yes")

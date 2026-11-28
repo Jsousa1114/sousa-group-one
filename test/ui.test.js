@@ -1262,6 +1262,63 @@ test("an expense is entered with its VAT choice, then corrected from the list", 
   }
 });
 
+test("the project sheet groups information and actions; a file is added straight into the project", async () => {
+  const h = await setup("admin", false, false, (d) => {
+    Object.assign(d.projects[0], { address: "Rue du Lac 1, 1260 Nyon", start: "2026-11-01", end: "2026-12-01", status: "En cours", progress: 40, description: "Pose de la cuisine" });
+    d.documents = [{ id: "doc1", name: "plan.pdf", project: "p1", company: "home", uploadedBy: 1, size: 2048 }];
+  });
+  const doc = h.w.document;
+  try {
+    click(h, '[data-page="projects"]');
+    click(h, '[data-action="project"][data-id="p1"]');
+    const sheet = doc.querySelector("#modalBody .pj-sheet");
+    assert.ok(sheet, "the sheet is shown");
+    assert.equal(doc.getElementById("modalTitle").textContent, "Project");
+    assert.equal(sheet.querySelector(".pj-progress progress").value, 40);
+    // One row of actions, each a separate tile.
+    for (const selector of ['[data-pro-action="project-central"]', '[data-action="chat-create-project"]', '[data-action="go-to"]', '[data-action="project-edit"]', '[data-action="document-form"]'])
+      assert.ok(sheet.querySelector(".pj-actions " + selector), "missing action " + selector);
+    assert.match(sheet.querySelector(".pj-infos").textContent, /Client.*Rue du Lac 1.*01\.11\.2026.*Employee/s);
+    assert.match(sheet.querySelector(".pj-description").textContent, /Pose de la cuisine/);
+    assert.ok(sheet.querySelector('.pj-list [data-action="download"][data-id="doc1"]'));
+    assert.ok(sheet.querySelector('.pj-list [data-action="record-delete"][data-id="documents:doc1"]'));
+    // Deleting the project is set apart at the bottom.
+    assert.ok(sheet.querySelector('.pj-danger [data-action="project-delete"]'));
+    assert.equal(sheet.querySelector(".pj-actions [data-action='project-delete']"), null);
+    // « Ajouter un fichier »: the project is already chosen.
+    click(h, '.pj-actions [data-action="document-form"]');
+    assert.equal(doc.getElementById("f_project").value, "p1");
+    assert.equal(doc.getElementById("f_company").value, "home");
+    assert.equal(doc.getElementById("entityForm").dataset.returnProject, "p1");
+  } finally {
+    h.close();
+  }
+});
+
+test("on the project sheet an employee sees colleagues counted, and no management actions", async () => {
+  const h = await setup("employee", false, false, (d) => {
+    d.employees.push({ id: "e2", name: "Hidden Colleague", company: "home", status: "Actif", vacation: 20 });
+    d.projects[0].team = ["e1", "e2"];
+    d.documents = [{ id: "doc1", name: "plan.pdf", project: "p1", company: "home", uploadedBy: 99 }];
+  });
+  const doc = h.w.document;
+  try {
+    click(h, '[data-page="projects"]');
+    click(h, '[data-action="project"][data-id="p1"]');
+    const sheet = doc.querySelector("#modalBody .pj-sheet");
+    assert.ok(sheet);
+    const team = sheet.querySelector(".pj-team").textContent;
+    assert.doesNotMatch(team, /\be2\b/);
+    if (!/Hidden Colleague/.test(team)) assert.match(team, /1 collègue/);
+    assert.equal(sheet.querySelector('[data-action="project-edit"]'), null);
+    assert.equal(sheet.querySelector('[data-action="project-delete"]'), null);
+    assert.equal(sheet.querySelector('[data-action="record-delete"]'), null, "a file uploaded by someone else cannot be deleted");
+    assert.ok(sheet.querySelector('[data-action="download"][data-id="doc1"]'));
+  } finally {
+    h.close();
+  }
+});
+
 test("WhatsApp-style messaging renders conversations, bubbles and search", async () => {
   const h = await setup("admin", false, false, (d) => {
     d.messages = [

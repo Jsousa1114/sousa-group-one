@@ -1641,6 +1641,18 @@
   }
   function addProjectButton() {
     if (isClient()) return;
+    // The project sheet has its own row of actions: the assistant's join it.
+    const tools = document?.querySelector?.("#modalBody [data-project-tools]");
+    if (tools) {
+      if (tools.querySelector("[data-p3-open='voice']")) return;
+      const id = esc(tools.dataset.projectTools || "");
+      tools.insertAdjacentHTML(
+        "beforeend",
+        `<button type="button" class="pj-action ai-action" data-p3-open="voice" data-project="${id}">${ic("mic")}<span>Compte rendu vocal</span></button>` +
+          (TOOLS.email.allowed() ? `<button type="button" class="pj-action ai-action" data-p3-open="email" data-kind="project_update" data-target="${id}">${ic("mail")}<span>Message au client</span></button>` : ""),
+      );
+      return;
+    }
     // Optional chaining: the observer can fire while a test window is being closed.
     const central = document?.querySelector?.('#modalBody [data-pro-action="project-central"]');
     if (!central || central.parentElement.querySelector("[data-p3-open='voice']")) return;
