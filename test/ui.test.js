@@ -1265,7 +1265,11 @@ test("an expense is entered with its VAT choice, then corrected from the list", 
 test("the project sheet groups information and actions; a file is added straight into the project", async () => {
   const h = await setup("admin", false, false, (d) => {
     Object.assign(d.projects[0], { address: "Rue du Lac 1, 1260 Nyon", start: "2026-11-01", end: "2026-12-01", status: "En cours", progress: 40, description: "Pose de la cuisine" });
-    d.documents = [{ id: "doc1", name: "plan.pdf", project: "p1", company: "home", uploadedBy: 1, size: 2048 }];
+    d.documents = [
+      { id: "doc1", name: "plan.pdf", mime: "application/pdf", project: "p1", company: "home", uploadedBy: 1, size: 2048 },
+      { id: "img1", name: "avant.jpg", mime: "image/jpeg", project: "p1", company: "home", uploadedBy: 1, size: 4096 },
+    ];
+    d.expenses = [{ id: "x1", company: "home", project: "p1", supplier: "Brico", amount: 108.1, amountHT: 100, vat: 8.1, vatRate: 8.1, vatMode: "included", date: "2026-11-02" }];
   });
   const doc = h.w.document;
   try {
@@ -1276,20 +1280,52 @@ test("the project sheet groups information and actions; a file is added straight
     assert.equal(doc.getElementById("modalTitle").textContent, "Project");
     assert.equal(sheet.querySelector(".pj-progress progress").value, 40);
     // One row of actions, each a separate tile.
-    for (const selector of ['[data-pro-action="project-central"]', '[data-action="chat-create-project"]', '[data-action="go-to"]', '[data-action="project-edit"]', '[data-action="document-form"]'])
+    for (const selector of ['[data-pro-action="project-central"]', '[data-action="chat-create-project"]', '[data-action="go-to"]', '[data-action="project-edit"]'])
       assert.ok(sheet.querySelector(".pj-actions " + selector), "missing action " + selector);
+    // « Ajouter au chantier »: photos, documents, purchases.
+    for (const action of ["project-photos", "project-docs", "project-purchase"]) assert.ok(sheet.querySelector(`.pj-add [data-action="${action}"]`), "missing " + action);
+    // Photos as thumbnails, other files in a list, purchases with their amount.
+    assert.ok(sheet.querySelector('.pj-photos img[data-doc-thumb="img1"]'));
+    assert.equal(sheet.querySelectorAll(".pj-photos li").length, 1);
+    assert.match(sheet.textContent, /Brico/);
+    assert.ok(sheet.querySelector('[data-action="expense-edit"][data-id="x1"][data-project="p1"]'));
     assert.match(sheet.querySelector(".pj-infos").textContent, /Client.*Rue du Lac 1.*01\.11\.2026.*Employee/s);
     assert.match(sheet.querySelector(".pj-description").textContent, /Pose de la cuisine/);
     assert.ok(sheet.querySelector('.pj-list [data-action="download"][data-id="doc1"]'));
     assert.ok(sheet.querySelector('.pj-list [data-action="record-delete"][data-id="documents:doc1"]'));
+    assert.ok(sheet.querySelector('.pj-photos [data-action="record-delete"][data-id="documents:img1"]'));
     // Deleting the project is set apart at the bottom.
     assert.ok(sheet.querySelector('.pj-danger [data-action="project-delete"]'));
     assert.equal(sheet.querySelector(".pj-actions [data-action='project-delete']"), null);
-    // « Ajouter un fichier »: the project is already chosen.
-    click(h, '.pj-actions [data-action="document-form"]');
+    // « Photos »: several at once, filed in this project, then back to the sheet.
+    click(h, '.pj-add [data-action="project-photos"]');
+    let form = doc.getElementById("entityForm");
+    assert.equal(form.dataset.kind, "project-files");
+    assert.equal(form.elements.project.value, "p1");
+    assert.equal(doc.getElementById("f_files").multiple, true);
+    assert.equal(doc.getElementById("f_files").accept, "image/*");
+    assert.equal(form.dataset.returnProject, "p1");
+    submit(h);
+    await flush();
+    assert.match(doc.getElementById("formError").textContent, /au moins un fichier/);
+    // « Achat »: the expense form with the project chosen and a place for the receipt.
+    click(h, '[data-action="close-modal"]');
+    click(h, '[data-action="project"][data-id="p1"]');
+    click(h, '.pj-add [data-action="project-purchase"]');
+    form = doc.getElementById("entityForm");
+    assert.equal(form.dataset.kind, "expenses");
     assert.equal(doc.getElementById("f_project").value, "p1");
     assert.equal(doc.getElementById("f_company").value, "home");
-    assert.equal(doc.getElementById("entityForm").dataset.returnProject, "p1");
+    assert.ok(doc.getElementById("f_receipt"));
+    assert.equal(form.dataset.returnProject, "p1");
+    fill(h, "supplier", "Quincaillerie");
+    fill(h, "amount", "54");
+    submit(h);
+    await flush();
+    await flush();
+    // Saved, and back on the project sheet with the purchase in it.
+    assert.ok(doc.querySelector("#modalBody .pj-sheet"), "back on the sheet");
+    assert.match(doc.querySelector("#modalBody .pj-sheet").textContent, /Quincaillerie/);
   } finally {
     h.close();
   }

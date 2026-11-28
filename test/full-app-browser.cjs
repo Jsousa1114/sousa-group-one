@@ -117,6 +117,15 @@ async function visitAll(page, expectedPages, mobile=false){
     await admin.page.locator('[data-action="project"]').first().click();
     await admin.page.locator("#modalWrap:not(.hidden)").waitFor();
     assert.match(await admin.page.locator("#modalWrap").innerText(),/Chantier audit/);
+    // The full sheet: tabs, hours with their status, the add bar.
+    await admin.page.locator('#modalBody [data-pro-action="project-central"]').first().click();
+    await admin.page.locator(".pf-sheet").waitFor({timeout:10000});
+    assert.ok(await admin.page.locator('.pf-sheet .pj-add [data-action="project-photos"]').count());
+    await admin.page.locator('.pf-tabs [data-project-tab="work"]').click();
+    assert.ok(await admin.page.locator('[data-project-panel="work"]').isVisible());
+    assert.match(await admin.page.locator('[data-project-panel="work"]').innerText(),/Audit Employee[\s\S]*8 h/);
+    assert.equal(await admin.page.locator('[data-project-panel="overview"]').isVisible(),false);
+    await noOverflow(admin.page,"fiche chantier complète");
     await admin.page.locator('[data-action="close-modal"]').click();
 
     await openPage(admin.page,"pilotage");

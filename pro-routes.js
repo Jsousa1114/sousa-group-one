@@ -446,7 +446,7 @@ function routes(db) {
         margin: groupTotal.margin,
         marginPct: groupTotal.marginPct,
         outstanding: money(outstanding),
-        productiveHours: times.filter((x) => x.status === "Validée").reduce((n, x) => n + Number(x.hours || 0), 0),
+        productiveHours: times.filter(require("./profit").isValidated).reduce((n, x) => n + Number(x.hours || 0), 0),
         byCompany: companyFinance,
         byProject: projectFinance.slice(0, 30),
       } : null,

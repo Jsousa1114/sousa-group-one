@@ -243,44 +243,133 @@
       core().toast(error.message);
     }
   });
+  // ---- The full project sheet: a header, the key figures, the actions, then one tab per subject ----
+  const icon = (name) => window.SGOIcon?.(name) || "";
+  const statusBadge = (s) => (s ? core().badge?.(s) || `<span class="status neutral">${esc(s)}</span>` : "");
+  const validated = (t) => t?.status === "Validé" || t?.status === "Validée";
+  const isPhotoDoc = (d) => /^image\//.test(d?.mime || "") || /\.(jpe?g|png|webp)$/i.test(d?.name || "");
+  const hours = (n) => `${Number(n || 0).toLocaleString("fr-CH", { maximumFractionDigits: 2 })} h`;
+  const tile = (label, name, attrs, kind = "") => `<button type="button" class="pj-action${kind ? " " + kind : ""}" ${attrs}>${icon(name)}<span>${esc(label)}</span></button>`;
+  const rowList = (rows, render, none) => (rows.length ? `<ul class="pj-list">${rows.map(render).join("")}</ul>` : `<p class="muted">${esc(none)}</p>`);
+  const row = (iconName, title, sub, end = "") => `<li><span class="pj-file-icon">${icon(iconName)}</span><span class="pj-list-main"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>${end}</li>`;
+  const block = (title, body, extra = "") => `<section class="pj-section"><div class="pj-section-head"><h3>${title}</h3>${extra}</div>${body}</section>`;
+  const count = (n) => `<span class="pj-count">${n}</span>`;
+  const PROJECT_TABS = [
+    ["overview", "Aperçu"],
+    ["files", "Photos & documents"],
+    ["work", "Heures & achats"],
+    ["money", "Finances"],
+    ["handover", "Réception"],
+    ["history", "Historique"],
+  ];
+  function showProjectTab(root, tab) {
+    for (const b of root.querySelectorAll("[data-project-tab]")) {
+      const on = b.dataset.projectTab === tab;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    }
+    for (const panel of root.querySelectorAll("[data-project-panel]")) panel.hidden = panel.dataset.projectPanel !== tab;
+    cache.projectTab = tab;
+  }
   async function openProject(id) {
     if (!id) throw new Error("Chantier introuvable.");
     const out = await api("project/" + encodeURIComponent(id));
+    if (cache.project?.project?.id !== out.project.id) cache.projectTab = "overview";
     cache.project = out;
     const p = out.project;
     const finance = out.finance;
     const team = out.team || [];
-    const plan = out.planning || [];
-    const time = out.time || [];
-    const work = out.workOrders || [];
+    const time = (out.time || []).slice().sort((a, b) => String(b.date || b.startedAt || "").localeCompare(String(a.date || a.startedAt || "")));
     const docs = out.documents || [];
-    const threadButton = out.conversation ? button("Ouvrir la conversation chantier", "open-conversation", `data-key="thread:${esc(out.conversation.id)}"`, "primary") : "";
-    const finishButton = !["Terminé", "Payé", "Archivé"].includes(p.status) && privileged() ? button("Terminer le chantier", "finish-project", `data-id="${esc(p.id)}"`, "primary") : "";
-    core().modal(`Chantier ${p.id}`, `<div class="pro-project-detail">
-      <div class="pro-project-header">
-        <div><span class="status neutral">${esc(p.status)}</span><h2>${esc(p.title)}</h2><p>${esc(out.client?.name || "—")} · ${esc(p.address || "—")}</p><small>${esc(out.company?.name || p.company)} · ${fmtDate(p.start)} → ${fmtDate(p.end)}</small></div>
-        <div class="pro-project-header-actions">${finishButton}${threadButton}</div>
+    const photos = docs.filter(isPhotoDoc);
+    const others = docs.filter((d) => !isPhotoDoc(d));
+    const expenses = (out.expenses || []).slice().sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+    const work = out.workOrders || [];
+    const role = profile().role;
+    const staff = privileged();
+    const canApprove = ["admin", "direction", "hr", "manager"].includes(role);
+    const canDeleteDoc = (d) => ["admin", "direction", "manager", "hr", "accounting"].includes(role) || (role === "employee" && String(d.uploadedBy) === String(profile().id));
+    const progress = Math.max(0, Math.min(100, Number(p.progress) || 0));
+    const doneHours = time.filter(validated).reduce((n, x) => n + Number(x.hours || 0), 0);
+    const waitingHours = time.filter((x) => !validated(x)).reduce((n, x) => n + Number(x.hours || 0), 0);
+    const spent = expenses.reduce((n, x) => n + Number(x.amount || 0), 0);
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich" }).format(new Date());
+    const upcoming = [...(out.planning || []).map((x) => ({ when: x.date, text: `${fmtDate(x.date)} · ${esc(x.start || "")}–${esc(x.end || "")}`, who: person(x.employeeId), title: x.title || x.location || "Intervention" })), ...(out.appointments || []).map((x) => ({ when: String(x.starts_at || "").slice(0, 10), text: fmtDateTime(x.starts_at), who: x.status || "", title: x.title || "Rendez-vous" }))]
+      .filter((x) => !x.when || x.when >= today)
+      .sort((a, b) => String(a.when).localeCompare(String(b.when)))
+      .slice(0, 8);
+    const C = window.SGOContacts;
+    const phone = out.client && C ? C.phones(out.client)[0]?.number : out.client?.phone;
+    const email = out.client && C ? C.emails(out.client)[0]?.address : out.client?.email;
+
+    const actions = [
+      !["Terminé", "Payé", "Archivé"].includes(p.status) && staff ? tile("Terminer le chantier", "check", `data-pro-action="finish-project" data-id="${esc(p.id)}"`, "main") : "",
+      out.conversation
+        ? tile("Discussion", "message", `data-pro-action="open-conversation" data-key="thread:${esc(out.conversation.id)}"`)
+        : ["admin", "direction", "manager"].includes(role) ? tile("Créer la discussion", "message", `data-action="chat-create-project" data-id="${esc(p.id)}"`) : "",
+      p.address ? tile("Y aller", "go", `data-action="go-to" data-id="${esc(p.address)}"`) : "",
+      ["admin", "direction", "manager"].includes(role) ? tile("Modifier le suivi", "edit", `data-action="project-edit" data-id="${esc(p.id)}"`) : "",
+    ].filter(Boolean);
+    const kpi = (label, value, extra = "", cls = "") => `<div class="pj-kpi${cls ? " " + cls : ""}"><span>${label}</span><b>${value}</b>${extra ? `<small>${extra}</small>` : ""}</div>`;
+    const kpis = [
+      kpi("Heures validées", hours(doneHours), waitingHours ? `${hours(waitingHours)} à valider` : "Tout est validé", waitingHours ? "tone-warning" : ""),
+      kpi("Achats", money(spent), `${expenses.length} achat${expenses.length > 1 ? "s" : ""}`),
+      kpi("Photos & documents", String(docs.length), `${photos.length} photo${photos.length > 1 ? "s" : ""}`),
+      finance ? kpi("Marge (hors TVA)", money(finance.margin), finance.marginPct == null ? "" : finance.marginPct + " %", finance.margin < 0 ? "tone-danger" : finance.marginPct != null && finance.marginPct < 10 ? "tone-warning" : "tone-ok") : "",
+    ].join("");
+
+    const overview = `<div class="pj-infos">
+        <div class="pj-info"><span class="pj-label">${icon("user")} Client</span><b>${esc(out.client?.name || "—")}</b>${phone ? `<a href="tel:${esc(String(phone).replace(/[^\d+]/g, ""))}">${esc(phone)}</a>` : ""}${email ? `<a href="mailto:${esc(email)}">${esc(email)}</a>` : ""}</div>
+        <div class="pj-info"><span class="pj-label">${icon("pin")} Lieu du chantier</span>${p.address ? `<b>${esc(p.address)}</b>` : '<span class="muted">Adresse non indiquée</span>'}</div>
+        <div class="pj-info"><span class="pj-label">${icon("calendar")} Dates</span><b>${p.start || p.end ? `${fmtDate(p.start)} → ${fmtDate(p.end)}` : "Non planifiées"}</b><small class="muted">${esc(out.company?.name || p.company || "")}</small></div>
+        <div class="pj-info"><span class="pj-label">${icon("users")} Équipe</span>${team.length ? `<ul class="pj-team">${team.map((x) => `<li><span class="pj-initial" aria-hidden="true">${esc(String(x.name || "?").trim().slice(0, 1).toUpperCase())}</span>${esc(x.name)}</li>`).join("")}</ul>` : '<span class="muted">Personne n’est encore affecté.</span>'}${p.managerName || p.responsible ? `<small class="muted">Responsable : ${esc(p.managerName || p.responsible)}</small>` : ""}</div>
       </div>
-      <div class="pro-project-summary">
-        <article><span>Avancement</span><b>${esc(p.progress || 0)}%</b></article>
-        <article><span>Équipe</span><b>${team.length}</b></article>
-        <article><span>Heures</span><b>${time.reduce((n, x) => n + Number(x.hours || 0), 0).toFixed(2)} h</b></article>
-        <article><span>Documents</span><b>${docs.length}</b></article>
-        ${finance ? `<article><span>Marge${finance.marginPct == null ? "" : ` · ${finance.marginPct} %`}</span><b>${money(finance.margin)}</b></article>` : ""}
+      ${p.description ? `<p class="pj-description preserve-lines">${esc(p.description)}</p>` : ""}
+      ${block("Prochaines interventions", rowList(upcoming, (x) => row("calendar", esc(x.title), `${x.text}${x.who ? " · " + esc(x.who) : ""}`), "Rien de planifié."))}
+      <div class="pf-grid-3">
+        ${block(`Tâches ${count((out.tasks || []).length)}`, rowList(out.tasks || [], (x) => row("check", esc(x.title), `${esc(x.status || "")}${x.due_date ? " · " + fmtDate(x.due_date) : ""}`), "Aucune tâche."))}
+        ${block(`Jalons ${count((out.milestones || []).length)}`, rowList(out.milestones || [], (x) => row("pin", esc(x.title), `${esc(x.status || "")}${x.due_date ? " · " + fmtDate(x.due_date) : ""}`), "Aucun jalon."))}
+        ${block(`Checklist ${count((out.checklist || []).length)}`, rowList(out.checklist || [], (x) => row(x.completed ? "check" : "clock", esc(x.label), x.completed ? "Fait" : "À faire"), "Aucun point de contrôle."))}
+      </div>`;
+
+    const filesPanel = `${block(`Photos ${count(photos.length)}`, photos.length ? `<ul class="pj-photos">${photos.map((d) => `<li><button type="button" class="pj-photo" data-action="photo-open" data-id="${esc(d.id)}" title="${esc(d.name)}"><img data-doc-thumb="${esc(d.id)}" alt="${esc(d.name)}"></button>${canDeleteDoc(d) ? `<button type="button" class="pj-icon-btn pj-photo-del" data-action="record-delete" data-id="documents:${esc(d.id)}" title="Supprimer ${esc(d.name)}" aria-label="Supprimer ${esc(d.name)}">${icon("trash")}</button>` : ""}</li>`).join("")}</ul>` : '<p class="muted">Aucune photo. Utilisez « Photos » ci-dessus pour en ajouter plusieurs d’un coup.</p>')}
+      ${block(`Documents ${count(others.length)}`, rowList(others, (d) => row("file", esc(d.name), [d.createdAt ? fmtDate(d.createdAt) : "", d.size ? Math.ceil(d.size / 1024) + " Ko" : "", d.visibility === "client" ? "partagé avec le client" : ""].filter(Boolean).join(" · "), `<span class="pj-list-actions"><button type="button" class="btn secondary" data-action="download" data-id="${esc(d.id)}">Télécharger</button>${canDeleteDoc(d) ? `<button type="button" class="pj-icon-btn" data-action="record-delete" data-id="documents:${esc(d.id)}" title="Supprimer ${esc(d.name)}" aria-label="Supprimer ${esc(d.name)}">${icon("trash")}</button>` : ""}</span>`), "Aucun document."))}
+      ${(out.reports || []).length ? block(`Rapports journaliers ${count(out.reports.length)}`, rowList(out.reports, (x) => row("file", `Rapport du ${fmtDate(x.report_date)}`, esc(x.summary || ""))), "") : ""}
+      ${(out.photoMeta || []).length ? block("Albums photo", rowList(out.photoMeta, (x) => row("image", esc(x.album), `${esc(x.note || "")}${(x.annotation || []).length ? ` · ${(x.annotation || []).length} annotation(s)` : ""}`)), "") : ""}`;
+
+    const workPanel = `${block(`Heures ${count(time.length)}`, rowList(time, (x) => row("clock", esc(person(x.employeeId)), `${fmtDate((x.date || x.startedAt || "").slice(0, 10))}${x.start && x.end ? ` · ${esc(x.start)}–${esc(x.end)}` : ""}`, `<b class="pj-amount">${hours(x.hours)}</b>${statusBadge(x.status)}${canApprove && !validated(x) ? `<button type="button" class="btn primary" data-pro-action="approve-time" data-id="${esc(x.id)}" data-project="${esc(p.id)}">Valider</button>` : ""}`), "Aucune heure saisie pour ce chantier."), `<span class="muted">${hours(doneHours)} validées${waitingHours ? ` · ${hours(waitingHours)} à valider` : ""}</span>`)}
+      ${block(`Achats ${count(expenses.length)}`, rowList(expenses, (x) => row("receipt", esc(x.supplier || "Achat"), [fmtDate(x.date), x.reference ? "N° " + esc(x.reference) : "", x.vatMode === "none" ? "sans TVA" : x.amountHT !== undefined ? "HT " + money(x.amountHT) : ""].filter(Boolean).join(" · "), `<b class="pj-amount">${money(x.amount)}</b>${staff ? `<button type="button" class="btn secondary" data-action="expense-edit" data-id="${esc(x.id)}" data-project="${esc(p.id)}" data-return="full">Modifier</button>` : ""}`), "Aucun achat. Utilisez « Achat » ci-dessus pour enregistrer un ticket ou une facture."), expenses.length ? `<span class="muted">${money(spent)} payés</span>` : "")}
+      ${block(`Matériel du stock ${count((out.materialMovements || []).length)}`, rowList(out.materialMovements || [], (x) => row("archive", esc(x.item_name || x.inventory_id), `${Number(x.quantity) < 0 ? "Sorti pour le chantier" : "Rentré en stock"} · ${esc(Math.abs(Number(x.quantity)))} ${esc(x.item_unit || "")}${x.created_at ? " · " + fmtDate(x.created_at) : ""}`), "Aucun matériel sorti du stock pour ce chantier."))}`;
+
+    const moneyPanel = `${finance ? block("Rentabilité <small class=\"muted\">hors TVA</small>", profitHtml(finance)) : ""}
+      <div class="pf-grid-3">
+        ${block(`Devis ${count((out.quotes || []).length)}`, rowList(out.quotes || [], (x) => row("file", esc(x.id), `${money(x.amount)}${x.title ? " · " + esc(x.title) : ""}`, `${statusBadge(x.status)}<button type="button" class="btn secondary" data-pro-action="open-finance" data-kind="quotes" data-id="${esc(x.id)}">Ouvrir</button>`), "Aucun devis."))}
+        ${block(`Factures ${count((out.invoices || []).length)}`, rowList(out.invoices || [], (x) => row("file", esc(x.id), `${money(x.amount)}${x.title ? " · " + esc(x.title) : ""}`, `${statusBadge(x.status)}<button type="button" class="btn secondary" data-pro-action="open-finance" data-kind="invoices" data-id="${esc(x.id)}">Ouvrir</button>`), "Aucune facture."))}
+        ${block(`Paiements ${count((out.payments || []).length)}`, rowList(out.payments || [], (x) => row("check", money(x.amount), `${fmtDate(x.date)}${x.method ? " · " + esc(x.method) : ""}${x.kind === "credit" ? " · avoir" : ""}`), "Aucun paiement."))}
       </div>
-      ${section("Client, responsable & équipe", `<div class="pro-info-grid"><div><span>Client</span><b>${esc(out.client?.name || "—")}</b><small>${esc(out.client?.phone || "")} ${esc(out.client?.email || "")}</small></div><div><span>Adresse</span><b>${esc(p.address || "—")}</b></div><div><span>Responsable</span><b>${esc(p.managerName || p.responsible || "À définir")}</b></div><div><span>Salariés assignés</span><b>${team.map((x) => esc(x.name)).join(", ") || "Aucun"}</b></div></div>`)}
-      ${section("Planning & rendez-vous", simpleRows([...plan, ...(out.appointments || [])], (x) => `<div><span><b>${esc(x.title || projectName(x.project))}</b><small>${x.date ? `${fmtDate(x.date)} · ${esc(x.start)}–${esc(x.end)} · ${esc(person(x.employeeId))}` : `${fmtDateTime(x.starts_at)} · ${esc(x.status || "")}`}</small></span></div>`, "Rien de planifié."))}
-      ${section("Tâches, jalons & checklist", `<div class="pro-grid-3">${card("Tâches", simpleRows(out.tasks || [], (x) => `<div><span><b>${esc(x.title)}</b><small>${esc(x.status)} · ${fmtDate(x.due_date)}</small></span></div>`))}${card("Jalons", simpleRows(out.milestones || [], (x) => `<div><span><b>${esc(x.title)}</b><small>${esc(x.status)} · ${fmtDate(x.due_date)}</small></span></div>`))}${card("Checklist", simpleRows(out.checklist || [], (x) => `<div><span><b>${x.completed ? "✓ " : "○ "}${esc(x.label)}</b></span></div>`))}</div>`)}
-      ${section("Photos, documents & rapports", `<div class="pro-grid-2">${card("Documents", simpleRows(docs, (x) => `<div><span><b>${esc(x.name)}</b><small>${esc(x.category || "Document")}</small></span></div>`))}${card("Albums photo", simpleRows(out.photoMeta || [], (x) => `<div><span><b>${esc(x.album)}</b><small>${esc(x.note || "")} · ${(x.annotation || []).length || 0} annotation(s)</small></span></div>`))}</div>${simpleRows(out.reports || [], (x) => `<div><span><b>Rapport ${fmtDate(x.report_date)}</b><small>${esc(x.summary || "")}</small></span></div>`, "Aucun rapport journalier.")}`)}
-      ${section("Matériel, heures & dépenses", `<div class="pro-grid-3">${card("Matériel", simpleRows(out.materialMovements || [], (x) => `<div><span><b>${esc(x.item_name || x.inventory_id)}</b><small>${Number(x.quantity) < 0 ? "Sorti pour le chantier" : "Rentré en stock"} · ${esc(Math.abs(Number(x.quantity)))} ${esc(x.item_unit || "")}</small></span></div>`))}${card("Heures", simpleRows(time, (x) => `<div><span><b>${esc(person(x.employeeId))}</b><small>${fmtDate((x.startedAt || x.date || "").slice(0, 10))} · ${esc(x.hours)} h · ${esc(x.status)}</small></span></div>`))}${card("Dépenses", simpleRows(out.expenses || [], (x) => `<div><span><b>${esc(x.supplier || "Dépense")}</b><small>${money(x.amount)} · ${fmtDate(x.date)}</small></span></div>`))}</div>`)}
-      ${finance ? section("Rentabilité (hors TVA)", profitHtml(finance)) : ""}
-      ${section("Devis, factures & paiements", `<div class="pro-grid-3">${card("Devis", simpleRows(out.quotes || [], (x) => `<button type="button" data-pro-action="open-finance" data-kind="quotes" data-id="${esc(x.id)}"><span><b>${esc(x.id)}</b><small>${esc(x.status)} · ${money(x.amount)}</small></span></button>`))}${card("Factures", simpleRows(out.invoices || [], (x) => `<button type="button" data-pro-action="open-finance" data-kind="invoices" data-id="${esc(x.id)}"><span><b>${esc(x.id)}</b><small>${esc(x.status)} · ${money(x.amount)}</small></span></button>`))}${card("Paiements", simpleRows(out.payments || [], (x) => `<div><span><b>${money(x.amount)}</b><small>${fmtDate(x.date)} · ${esc(x.method || "")}</small></span></div>`))}</div>`)}
-      ${section("Interventions & signatures", simpleRows(work, (x) => `<div><span><b>${esc(x.title)}</b><small>${esc(x.status)} · ${fmtDateTime(x.scheduled_at)}${x.customer_signature ? ` · signé par ${esc(x.customer_signature)}` : " · signature en attente"}</small></span><a class="btn secondary" href="/api/pro/intervention/${encodeURIComponent(x.id)}.pdf">PDF</a></div>`, "Aucun bon d'intervention."))}
-      ${section("Réception du chantier", out.acceptance
-        ? `<div class="pro-info-grid"><div><span>Statut</span><b>✓ Réception signée</b><small>${fmtDateTime(out.acceptance.signed_at)}</small></div><div><span>Signataire</span><b>${esc(out.acceptance.signer_name)}</b><small>${esc(out.acceptance.notes || "")}</small></div></div><div class="form-actions"><a class="btn secondary" href="/api/pro/project/${encodeURIComponent(p.id)}/acceptance.pdf">Télécharger le PV</a>${proCan("project.acceptance") ? button("Refaire la signature", "project-acceptance", `data-id="${esc(p.id)}"`) : ""}</div>`
-        : `<div class="pro-empty-action"><p class="muted">Aucune réception signée pour ce chantier.</p>${proCan("project.acceptance") || profile().role === "client" ? button("Faire signer la réception", "project-acceptance", `data-id="${esc(p.id)}"`, "primary") : ""}</div>`)}
-      ${section("Réserves & plus-values", `<div class="pro-grid-2">${card("Réserves", simpleRows(out.punch || [], (x) => `<div><span><b>${esc(x.title)}</b><small>${esc(x.severity)} · ${esc(x.status)}</small></span></div>`))}${card("Plus-values", simpleRows(out.changeOrders || [], (x) => `<div><span><b>${esc(x.title)} · ${money(x.amount)}</b><small>${esc(x.status)}${x.client_signature ? ` · signé par ${esc(x.client_signature)}` : ""}</small></span></div>`))}</div>`)}
-      ${section("Historique des modifications", simpleRows(out.history || [], (x) => `<div><span><b>${esc(x.event_type)}</b><small>${fmtDateTime(x.created_at)} · ${esc(x.entity_type || "")}</small></span></div>`, "Aucune activité enregistrée."))}
+      ${block(`Plus-values ${count((out.changeOrders || []).length)}`, rowList(out.changeOrders || [], (x) => row("plus", `${esc(x.title)} · ${money(x.amount)}`, `${esc(x.status || "")}${x.client_signature ? ` · signé par ${esc(x.client_signature)}` : ""}`), "Aucune plus-value."))}`;
+
+    const acceptance = out.acceptance
+      ? `<div class="pj-infos"><div class="pj-info"><span class="pj-label">${icon("check")} Statut</span><b>Réception signée</b><small class="muted">${fmtDateTime(out.acceptance.signed_at)}</small></div><div class="pj-info"><span class="pj-label">${icon("user")} Signataire</span><b>${esc(out.acceptance.signer_name)}</b>${out.acceptance.notes ? `<small class="muted">${esc(out.acceptance.notes)}</small>` : ""}</div></div><div class="pf-buttons"><a class="btn secondary" href="/api/pro/project/${encodeURIComponent(p.id)}/acceptance.pdf">Télécharger le PV</a>${proCan("project.acceptance") ? button("Refaire la signature", "project-acceptance", `data-id="${esc(p.id)}"`) : ""}</div>`
+      : `<div class="pf-empty"><p class="muted">Aucune réception signée pour ce chantier.</p>${proCan("project.acceptance") || role === "client" ? button("Faire signer la réception", "project-acceptance", `data-id="${esc(p.id)}"`, "primary") : ""}</div>`;
+    const handoverPanel = `${block("Réception du chantier", acceptance)}
+      ${block(`Réserves ${count((out.punch || []).length)}`, rowList(out.punch || [], (x) => row("alert", esc(x.title), `${esc(x.severity || "")}`, statusBadge(x.status)), "Aucune réserve."))}
+      ${block(`Interventions & signatures ${count(work.length)}`, rowList(work, (x) => row("briefcase", esc(x.title), `${fmtDateTime(x.scheduled_at)}${x.customer_signature ? ` · signé par ${esc(x.customer_signature)}` : " · signature en attente"}`, `${statusBadge(x.status)}<a class="btn secondary" href="/api/pro/intervention/${encodeURIComponent(x.id)}.pdf">PDF</a>`), "Aucun bon d’intervention."))}`;
+    const historyPanel = block("Historique des modifications", rowList(out.history || [], (x) => row("clock", esc(x.event_type), `${fmtDateTime(x.created_at)}${x.entity_type ? " · " + esc(x.entity_type) : ""}`), "Aucune activité enregistrée."));
+
+    const panels = { overview, files: filesPanel, work: workPanel, money: moneyPanel, handover: handoverPanel, history: historyPanel };
+    const tab = cache.projectTab && panels[cache.projectTab] ? cache.projectTab : "overview";
+    const tabCount = { files: docs.length, work: time.length + expenses.length };
+    core().modal(p.title || `Chantier ${p.id}`, `<div class="pj-sheet pf-sheet" data-project="${esc(p.id)}">
+      <header class="pj-head">
+        <div class="pj-tags">${statusBadge(p.status)}<span class="pj-ref">${esc(p.id)}</span>${out.company?.name ? `<span class="pj-ref">${esc(out.company.name)}</span>` : ""}</div>
+        <div class="pj-progress"><div><span>Avancement</span><b>${progress} %</b></div><progress max="100" value="${progress}" aria-label="Avancement ${progress} %"></progress></div>
+      </header>
+      <div class="pj-kpis">${kpis}</div>
+      ${actions.length ? `<nav class="pj-actions" aria-label="Actions du chantier">${actions.join("")}</nav>` : ""}
+      ${core().projectAddBar?.(p.id, "full") || ""}
+      <div class="pf-tabs" role="tablist" aria-label="Rubriques du chantier">${PROJECT_TABS.filter(([k]) => k !== "money" || role !== "employee").map(([k, label]) => `<button type="button" role="tab" data-pro-action="project-tab" data-project-tab="${k}" class="${k === tab ? "active" : ""}" aria-selected="${k === tab}">${esc(label)}${tabCount[k] ? ` <span class="pj-count">${tabCount[k]}</span>` : ""}</button>`).join("")}</div>
+      ${Object.entries(panels).map(([k, html]) => `<div class="pf-panel" role="tabpanel" data-project-panel="${k}"${k === tab ? "" : " hidden"}>${html}</div>`).join("")}
     </div>`);
   }
 
@@ -561,6 +650,11 @@
       else if (action === "goto-inventory") core().setPage("inventory");
       else if (action === "goto-invoice") { core().setPage("invoices"); setTimeout(() => core().documentModal("invoices", b.dataset.id), 0); }
       else if (action === "project-central") await openProject(b.dataset.id || b.dataset.projectId);
+      else if (action === "project-tab") showProjectTab(b.closest(".pf-sheet"), b.dataset.projectTab);
+      else if (action === "approve-time") {
+        const done = await core().mutate("time.approve", { id: b.dataset.id });
+        if (done) await openProject(b.dataset.project);
+      }
       else if (action === "profit-settings") await profitSettings();
       else if (action === "open-conversation") { core().closeModal(true); core().selectConversation(b.dataset.key); }
       else if (action === "open-finance") core().documentModal(b.dataset.kind, b.dataset.id);
