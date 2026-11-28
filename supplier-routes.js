@@ -11,26 +11,9 @@ const {
   compare,
 } = require("./supplier-catalog");
 const { rankRows, interpret } = require("./supplier-search");
-const schemas = new WeakMap();
-function ensureSchema(db) {
-  if (!schemas.has(db))
-    schemas.set(
-      db,
-      db
-        .query(
-          `CREATE TABLE IF NOT EXISTS supplier_catalogs (
-    company TEXT NOT NULL, vendor TEXT NOT NULL, articles JSONB NOT NULL,
-    source TEXT NOT NULL, imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    imported_by INTEGER NOT NULL, PRIMARY KEY(company,vendor)
-  )`,
-        )
-        .catch((e) => {
-          schemas.delete(db);
-          throw e;
-        }),
-    );
-  return schemas.get(db);
-}
+const S = require("./supplier-db");
+const { STORES } = require("./supplier-catalog");
+const ensureSchema = S.ensureSchema;
 const wrap = (fn) => (req, res, next) =>
   Promise.resolve(fn(req, res)).catch(next);
 function routes(db) {
@@ -54,9 +37,12 @@ function routes(db) {
       D.fail("Sélectionnez une entreprise autorisée.", 403);
     return id;
   }
-  function input(req) {
+  const editor = (req) => {
     if (!D.privileged(req.user, D.OPS))
       D.fail("Modification fournisseurs non autorisée.", 403);
+  };
+  function input(req) {
+    editor(req);
     if (!VENDORS.some((x) => x.id === req.body?.vendor))
       D.fail("Fournisseur inconnu.");
     const source = String(req.body.source || "").trim();
@@ -69,7 +55,7 @@ function routes(db) {
     };
   }
   r.get("/directory", (req, res) =>
-    res.json({ vendors: VENDORS, headers: [...HEADERS, ...OPTIONAL_HEADERS] }),
+    res.json({ vendors: VENDORS, stores: STORES, headers: [...HEADERS, ...OPTIONAL_HEADERS] }),
   );
   r.get(
     "/catalog",
@@ -83,70 +69,67 @@ function routes(db) {
         .toLowerCase();
       if (q.length > 200) D.fail("Recherche trop longue.");
       const vendor = String(req.query.vendor || "");
-      if (vendor && !VENDORS.some((x) => x.id === vendor))
+      if (vendor && ![...VENDORS, ...STORES].some((x) => x.id === vendor))
         D.fail("Fournisseur inconnu.");
       const offset = Number(req.query.offset || 0);
       if (!Number.isSafeInteger(offset) || offset < 0) D.fail("Page invalide.");
-      const catalogs = (
-        await db.query(
-          "SELECT * FROM supplier_catalogs WHERE company=$1 ORDER BY vendor",
-          [c],
-        )
-      ).rows;
-      const rows = catalogs
-        .filter((x) => !vendor || x.vendor === vendor)
-        .flatMap((catalog) =>
-          catalog.articles.map((article) => ({
-            ...catalog,
-            articles: undefined,
-            article,
-          })),
+      const catalogs = await S.catalogs(db, c);
+      const sources = new Map(catalogs.map((x) => [x.vendor, x]));
+      let search = { mode: "local", alternatives: [] },
+        groups,
+        total;
+      if (q) {
+        search = await interpret(q, `${req.user.id}:${c}`);
+        const rows = S.withSource(
+          await S.candidates(db, c, { q, alternatives: search.alternatives, vendor }),
+          sources,
         );
-      const search = await interpret(q, `${req.user.id}:${c}`);
-      const ranked = rankRows(rows, q, search.alternatives);
-      const matching = ranked.map((x) => x.row);
-      // Compare whole matching identities, so a supplier-specific reference still finds competing offers.
-      const identity = (x) =>
-        x.ean ? "g:" + x.ean : x.numero_e ? "e:" + x.numero_e : "";
-      const identities = new Set(
-        matching.map((r) => identity(r.article)).filter(Boolean),
-      );
-      const selected = new Set(matching);
-      const groups = compare(
-        rows.filter(
-          (r) => selected.has(r) || identities.has(identity(r.article)),
-        ),
-        quantity,
-      );
-      const rankByReference = new Map(
-        ranked.map((x) => [
-          x.row.vendor + "|" + x.row.article.reference,
-          x.score,
-        ]),
-      );
-      const groupRank = (g) =>
-        Math.max(
-          0,
-          ...g.offers.map(
-            (o) => rankByReference.get(o.vendor + "|" + o.reference) || 0,
-          ),
+        const ranked = rankRows(rows, q, search.alternatives).slice(0, 800);
+        const matching = ranked.map((x) => x.row);
+        // Compare whole identities, so a supplier-specific reference still finds competing offers.
+        const all = new Map(
+          matching.map((x) => [x.vendor + "|" + x.article.reference, x]),
         );
-      groups.sort((a, b) => groupRank(b) - groupRank(a));
+        if (!vendor)
+          for (const x of S.withSource(
+            await S.siblings(db, c, matching.map((m) => m.article)),
+            sources,
+          ))
+            if (!all.has(x.vendor + "|" + x.article.reference))
+              all.set(x.vendor + "|" + x.article.reference, x);
+        groups = compare([...all.values()], quantity);
+        const rankByReference = new Map(
+          ranked.map((x) => [
+            x.row.vendor + "|" + x.row.article.reference,
+            x.score,
+          ]),
+        );
+        const groupRank = (g) =>
+          Math.max(
+            0,
+            ...g.offers.map(
+              (o) => rankByReference.get(o.vendor + "|" + o.reference) || 0,
+            ),
+          );
+        groups.sort((a, b) => groupRank(b) - groupRank(a));
+        total = groups.length;
+        groups = groups.slice(offset, offset + 200);
+      } else {
+        // Browsing: one page of articles at a time, in the order of the supplier's file.
+        const out = await S.page(db, c, { vendor, offset });
+        total = out.total;
+        groups = compare(S.withSource(out.rows, sources), quantity);
+      }
       res.json({
         search,
-
         vendors: VENDORS,
-        catalogs: catalogs.map((x) => ({
-          vendor: x.vendor,
-          count: x.articles.length,
-          source: x.source,
-          importedAt: x.imported_at,
-        })),
+        stores: STORES,
+        catalogs,
         quantity,
-        totalGroups: groups.length,
+        totalGroups: total,
         offset,
-        nextOffset: offset + 200 < groups.length ? offset + 200 : null,
-        groups: groups.slice(offset, offset + 200),
+        nextOffset: offset + 200 < total ? offset + 200 : null,
+        groups,
       });
     }),
   );
@@ -166,21 +149,12 @@ function routes(db) {
     "/import",
     wrap(async (req, res) => {
       const c = await company(req),
-        data = input(req),
-        client = await db.connect();
+        data = input(req);
+      await S.migrateLegacy(db);
+      const client = await db.connect();
       try {
         await client.query("BEGIN");
-        await client.query(
-          `INSERT INTO supplier_catalogs(company,vendor,articles,source,imported_by)
-        VALUES($1,$2,$3,$4,$5) ON CONFLICT(company,vendor) DO UPDATE SET articles=EXCLUDED.articles,source=EXCLUDED.source,imported_by=EXCLUDED.imported_by,imported_at=NOW()`,
-          [
-            c,
-            data.vendor,
-            JSON.stringify(data.articles),
-            data.source,
-            req.user.id,
-          ],
-        );
+        await S.replaceCatalog(client, c, data.vendor, data.articles, data.source, req.user.id);
         await client.query(
           "INSERT INTO audit_logs(user_email,action,metadata) VALUES($1,$2,$3)",
           [
@@ -202,6 +176,56 @@ function routes(db) {
         client.release();
       }
       res.json({ ok: true, count: data.articles.length });
+    }),
+  );
+  // A whole catalogue file, read in the browser and sent in parts.
+  r.post(
+    "/import/start",
+    wrap(async (req, res) => {
+      editor(req);
+      const c = await company(req);
+      res.json(await S.startImport(db, { company: c, vendor: String(req.body.vendor || ""), source: req.body.source, userId: req.user.id }));
+    }),
+  );
+  r.post(
+    "/import/rows",
+    wrap(async (req, res) => {
+      editor(req);
+      const c = await company(req);
+      res.json(await S.addRows(db, { company: c, importId: req.body.importId, rows: req.body.rows }));
+    }),
+  );
+  r.post(
+    "/import/finish",
+    wrap(async (req, res) => {
+      editor(req);
+      const c = await company(req);
+      res.json(await S.finishImport(db, { company: c, importId: req.body.importId, user: req.user }));
+    }),
+  );
+  r.post(
+    "/import/cancel",
+    wrap(async (req, res) => {
+      editor(req);
+      const c = await company(req);
+      res.json(await S.cancelImport(db, { company: c, importId: req.body.importId }));
+    }),
+  );
+  // A price seen in a store (OBI, Hornbach, Digitec, Galaxus).
+  r.post(
+    "/store-price",
+    wrap(async (req, res) => {
+      editor(req);
+      const c = await company(req);
+      res.json({ ok: true, article: await S.notePrice(db, { company: c, store: String(req.body.store || ""), body: req.body, userId: req.user.id }) });
+    }),
+  );
+  r.post(
+    "/store-price/delete",
+    wrap(async (req, res) => {
+      editor(req);
+      const c = await company(req);
+      res.json(await S.removeNoted(db, { company: c, store: String(req.body.store || ""), reference: req.body.reference, userId: req.user.id }));
     }),
   );
   r.post(
