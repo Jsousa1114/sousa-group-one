@@ -1,6 +1,6 @@
 "use strict";
 
-const STATIC_CACHE = "sgo-shell-2026-11-29-pf2",
+const STATIC_CACHE = "sgo-shell-2026-11-29-sp1",
   STATIC_ASSETS = [
     "/",
     "/index.html",
@@ -28,6 +28,7 @@ const STATIC_CACHE = "sgo-shell-2026-11-29-pf2",
     "/p1.css",
     "/p1-suite.js",
     "/pro-suite.js",
+    "/supplier-parse.js",
     "/supplier-suite.js",
     "/supplier.css",
     "/pro.css",

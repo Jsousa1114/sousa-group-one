@@ -6,7 +6,7 @@ const D = require("./domain");
 const { loadState } = require("./db");
 const { withStateWrite } = require("./p1-routes");
 const { VENDORS } = require("./supplier-catalog");
-const VENDOR_NAMES = new Map(VENDORS.map((v) => [v.id, v.name]));
+const VENDOR_NAMES = new Map([...VENDORS, ...require("./supplier-catalog").STORES].map((v) => [v.id, v.name]));
 
 const wrap = (fn) => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
@@ -781,21 +781,20 @@ function priceHistory(ctx, company, brief, limit = 25) {
 async function catalogHints(db, company, brief, limit = 15) {
   const words = keywords(brief);
   if (!words.length) return [];
-  let catalogs = [];
+  let found = [];
   try {
-    catalogs = (await db.query("SELECT vendor,articles FROM supplier_catalogs WHERE company=$1", [company])).rows;
+    found = await require("./supplier-db").hintRows(db, company, words);
   } catch {
     return []; // No price list imported yet.
   }
   const rows = [];
-  for (const catalog of catalogs)
-    for (const a of Array.isArray(catalog.articles) ? catalog.articles : []) {
-      const score = overlap(words, a.designation + " " + (a.reference || ""));
-      const per = Number(a.prix_pour) > 0 ? Number(a.prix_pour) : 1;
-      const price = Number(a.prix_chf_ht) / per;
-      if (score && price > 0)
-        rows.push({ score, fournisseur: VENDOR_NAMES.get(catalog.vendor) || catalog.vendor, reference: String(a.reference || ""), designation: String(a.designation || "").slice(0, 200), unite: a.unite || "", prixAchatHT: Math.round(price * 10000) / 10000 });
-    }
+  for (const a of found) {
+    const score = overlap(words, a.designation + " " + (a.reference || ""));
+    const per = Number(a.prix_pour) > 0 ? Number(a.prix_pour) : 1;
+    const price = Number(a.prix_chf_ht) / per;
+    if (score && price > 0)
+      rows.push({ score, fournisseur: VENDOR_NAMES.get(a.vendor) || a.vendor, reference: String(a.reference || ""), designation: String(a.designation || "").slice(0, 200), unite: a.unite || "", prixAchatHT: Math.round(price * 10000) / 10000 });
+  }
   rows.sort((a, b) => b.score - a.score || a.prixAchatHT - b.prixAchatHT);
   return rows.slice(0, limit).map(({ score, ...r }) => r);
 }

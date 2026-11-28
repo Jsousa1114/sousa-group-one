@@ -193,4 +193,4 @@ async function interpret(
     inFlight.delete(key);
   }
 }
-module.exports = { normalize, score, rankRows, interpret };
+module.exports = { normalize, score, rankRows, interpret, STOP };

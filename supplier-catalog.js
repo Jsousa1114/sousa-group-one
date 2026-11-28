@@ -8,6 +8,8 @@ const VENDORS = Object.freeze([
     loginUrl: "https://www.elektro-material.ch/fr/cms/home",
     loginHelp:
       "Sur le site EM, ouvrez la rubrique de connexion à votre compte.",
+    domains: ["elektro-material.ch"],
+    imageDomains: ["emagpim-1d1da.kxcdn.com"],
   },
   {
     id: "sonepar",
@@ -16,6 +18,7 @@ const VENDORS = Object.freeze([
     loginUrl: "https://www.sonepar.ch/fr",
     loginHelp:
       "Sur le site Sonepar, ouvrez la rubrique de connexion à votre compte.",
+    domains: ["sonepar.ch"],
   },
   {
     id: "otto-fischer",
@@ -24,7 +27,16 @@ const VENDORS = Object.freeze([
     loginUrl: "https://www.ottofischer.ch/fr/account/login/?next=%2Ffr%2F",
     loginHelp:
       "Saisissez vos identifiants directement sur la page de connexion Otto Fischer.",
+    domains: ["ottofischer.ch"],
   },
+]);
+// Stores: no price file; searched on their own site, prices noted by hand (shelf price,
+// VAT included). « {q} » is replaced by the search.
+const STORES = Object.freeze([
+  { id: "obi", name: "OBI", url: "https://www.obi.ch/", search: "https://www.obi.ch/search/{q}/", domains: ["obi.ch"] },
+  { id: "hornbach", name: "Hornbach", url: "https://www.hornbach.ch/", search: "https://www.hornbach.ch/s/{q}", domains: ["hornbach.ch"] },
+  { id: "digitec", name: "Digitec", url: "https://www.digitec.ch/fr", search: "https://www.digitec.ch/fr/search?q={q}", domains: ["digitec.ch"] },
+  { id: "galaxus", name: "Galaxus", url: "https://www.galaxus.ch/fr", search: "https://www.galaxus.ch/fr/search?q={q}", domains: ["galaxus.ch"] },
 ]);
 const HEADERS = [
   "reference",
@@ -234,6 +246,7 @@ function compare(rows, quantity, now = new Date()) {
 }
 module.exports = {
   VENDORS,
+  STORES,
   HEADERS,
   OPTIONAL_HEADERS,
   parseCSV,

@@ -135,3 +135,27 @@
   max-width: 300px;
   font-size: 12px;
 }
+
+/* Stores (OBI, Hornbach, Digitec, Galaxus): searched on their site, prices noted by hand. */
+.supplier-subtitle { margin: 22px 0 4px; }
+.supplier-stores { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 12px 0 8px; }
+.supplier-store { display: grid; gap: 8px; align-content: start; padding: 14px; border: 1px solid var(--border, #dce3eb); border-radius: 14px; background: var(--panel, #fff); }
+.supplier-store h4, .supplier-store p { margin: 0; }
+.supplier-store p { color: var(--muted); font-size: .88rem; }
+.supplier-store-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.supplier-store-actions .btn { min-height: 38px; padding: 7px 12px; }
+.supplier-store-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 14px; padding: 10px 12px; border: 1px dashed var(--border, #dce3eb); border-radius: 12px; }
+.supplier-store-search .btn { min-height: 38px; padding: 7px 12px; }
+.supplier-store-search[hidden] { display: none; }
+/* Import of a catalogue */
+.supplier-import { display: grid; gap: 12px; padding-top: 8px; }
+.supplier-import label { display: grid; gap: 6px; }
+.supplier-mapping { border: 1px solid var(--border, #dce3eb); border-radius: 12px; padding: 10px 12px; }
+.supplier-mapping summary { font-weight: 650; cursor: pointer; }
+.supplier-mapping-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-top: 10px; }
+.supplier-mapping-grid label { font-size: .88rem; }
+.supplier-progress { display: grid; gap: 6px; margin-top: 10px; }
+.supplier-progress progress { width: 100%; height: 12px; accent-color: var(--action, #1f3c66); }
+.supplier-import-actions { display: flex; justify-content: flex-end; }
+@media (max-width: 900px) { .supplier-stores { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .supplier-stores { grid-template-columns: 1fr; } }
