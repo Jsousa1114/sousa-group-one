@@ -1201,6 +1201,67 @@ test("client edit is prefilled and saves contact changes from the list", async (
 });
 
 
+test("an expense is entered with its VAT choice, then corrected from the list", async () => {
+  const h = await setup("admin");
+  const doc = h.w.document;
+  const choose = (mode) => {
+    const radio = doc.querySelector(`#entityForm [name="vatMode"][value="${mode}"]`);
+    radio.checked = true;
+    radio.dispatchEvent(new h.w.Event("change", { bubbles: true }));
+  };
+  try {
+    click(h, '[data-page="expenses"]');
+    click(h, '[data-action="new"][data-id="expenses"]');
+    // The VAT choice comes right after the amount, before the date.
+    const names = [...doc.querySelectorAll("#entityForm [name]")].map((x) => x.name);
+    assert.ok(names.indexOf("vatMode") === names.indexOf("amount") + 1);
+    assert.ok(names.indexOf("date") > names.indexOf("vatRate"));
+    assert.equal(doc.querySelector('#entityForm [name="vatMode"]:checked').value, "included");
+    fill(h, "company", "home");
+    fill(h, "supplier", "Elektro");
+    fill(h, "project", "p1");
+    fill(h, "amount", "1000");
+    choose("excluded");
+    assert.match(doc.querySelector("label[for=f_amount]").textContent, /hors TVA/);
+    assert.match(doc.getElementById("expenseVatPreview").textContent, /Hors TVA.*1.?000\.00.*TVA 8,1 %.*81\.00.*Total payé.*1.?081\.00/);
+    choose("none");
+    assert.equal(doc.getElementById("f_vatRate").hidden, true);
+    assert.match(doc.getElementById("expenseVatPreview").textContent, /sans TVA/);
+    choose("excluded");
+    assert.equal(doc.getElementById("f_vatRate").hidden, false);
+    submit(h);
+    await flush();
+    await flush();
+    assert.equal(doc.getElementById("modalWrap").classList.contains("hidden"), true, doc.getElementById("formError")?.textContent);
+    let body = JSON.parse(h.requests.filter((r) => r.opts.method === "POST").at(-1).opts.body);
+    assert.equal(body.payload.vatMode, "excluded");
+    assert.equal(body.payload.vatRate, "8.1");
+    // In the list: the project's name, the amount paid and the VAT.
+    assert.match(doc.body.textContent, /Project/);
+    assert.match(doc.body.textContent, /1.?081\.00/);
+    assert.match(doc.body.textContent, /8,1 %/);
+    // Corrected: the form opens filled in (amount excluding VAT, as entered).
+    click(h, '[data-action="expense-edit"]');
+    assert.equal(doc.getElementById("modalTitle").textContent, "Modifier la dépense");
+    assert.equal(doc.getElementById("f_supplier").value, "Elektro");
+    assert.equal(doc.getElementById("f_amount").value, "1000");
+    assert.equal(doc.querySelector('#entityForm [name="vatMode"]:checked').value, "excluded");
+    assert.equal(doc.getElementById("f_project").value, "p1");
+    fill(h, "supplier", "Elektro SA");
+    fill(h, "amount", "1081");
+    choose("included");
+    submit(h);
+    await flush();
+    await flush();
+    body = JSON.parse(h.requests.filter((r) => r.opts.method === "POST").at(-1).opts.body);
+    assert.equal(body.action, "expense.update");
+    assert.match(doc.body.textContent, /Elektro SA/);
+    assert.match(doc.body.textContent, /1.?081\.00/);
+  } finally {
+    h.close();
+  }
+});
+
 test("WhatsApp-style messaging renders conversations, bubbles and search", async () => {
   const h = await setup("admin", false, false, (d) => {
     d.messages = [

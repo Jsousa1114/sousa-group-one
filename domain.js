@@ -630,6 +630,24 @@ function finishProject(d, u, project, now) {
     }
   return project;
 }
+// An expense's amounts. « vatMode »: "included" (the amount entered includes the VAT), "excluded"
+// (the VAT is added to it) or "none". The stored « amount » is always what is paid, VAT included.
+function expenseAmounts(p, current = {}) {
+  const mode = p.vatMode === undefined ? current.vatMode : p.vatMode;
+  const rateIn = p.vatRate === undefined ? current.vatRate : p.vatRate;
+  const entered = cents(p.amount === undefined ? (mode === "excluded" ? current.amountHT : current.amount) : p.amount);
+  if (mode === undefined || mode === null || mode === "") {
+    // Older forms: the amount includes the VAT; the rate is optional.
+    const out = { amount: fromCents(entered) };
+    if (rateIn !== undefined && rateIn !== null && rateIn !== "") out.vatRate = num(rateIn, "TVA", 0, 30);
+    return out;
+  }
+  if (!["included", "excluded", "none"].includes(mode)) fail("Choix de TVA invalide.");
+  const rate = mode === "none" ? 0 : num(rateIn ?? 8.1, "TVA", 0, 30);
+  const ttc = mode === "excluded" ? Math.round(entered * (1 + rate / 100)) : entered;
+  const ht = mode === "excluded" ? entered : Math.round(entered / (1 + rate / 100));
+  return { amount: fromCents(ttc), amountHT: fromCents(ht), vat: fromCents(ttc - ht), vatRate: rate, vatMode: mode };
+}
 function applyCommand(
   data,
   u,
@@ -892,13 +910,11 @@ function applyCommand(
         project: proj?.id || "",
         supplier: text(p.supplier, "Fournisseur"),
         reference: text(p.reference, "N° de facture", 80, true),
-        amount: fromCents(cents(p.amount)),
+        // What is paid (VAT included) and, when given, the VAT (recovered: the cost is the rest).
+        ...expenseAmounts(p),
         date: iso(p.date),
         status: "Enregistrée",
       };
-      // The VAT included in the amount (recovered: the cost of the purchase is the rest).
-      if (p.vatRate !== undefined && p.vatRate !== null && p.vatRate !== "")
-        r.vatRate = num(p.vatRate, "TVA", 0, 30);
       if (proj)
         proj.cost = fromCents(
           Math.round((proj.cost || 0) * 100) + Math.round(r.amount * 100),
@@ -1133,6 +1149,36 @@ function applyCommand(
       }
       result = { id: r.id };
     }
+  } else if (action === "expense.update") {
+    // Correcting an expense: the project's cost follows (old project, new project).
+    const r = ref(d, "expenses", p.id);
+    if (r.deletedAt) fail("Dépense supprimée.");
+    if (!privileged(u, access.expenses) || !inCompany(u, r.company)) fail("Modification de la dépense non autorisée.", 403);
+    const c = p.company === undefined ? r.company : company(d, u, p.company);
+    const proj = p.project === undefined ? (r.project ? ref(d, "projects", r.project) : null) : p.project ? ref(d, "projects", p.project) : null;
+    if (proj && proj.company !== c) fail("Chantier incompatible.");
+    const amounts = expenseAmounts(p, r);
+    const before = { project: r.project, amount: r.amount };
+    // What it was before: kept for the accounts (the last 10 corrections).
+    const previous = Object.fromEntries(["supplier", "reference", "project", "amount", "amountHT", "vatRate", "vatMode", "date"].filter((key) => r[key] !== undefined).map((key) => [key, r[key]]));
+    r.corrections = [...(Array.isArray(r.corrections) ? r.corrections : []), { at: now, by: u.id, before: previous }].slice(-10);
+    Object.assign(r, {
+      company: c,
+      project: proj?.id || "",
+      supplier: text(p.supplier ?? r.supplier, "Fournisseur"),
+      reference: text(p.reference ?? r.reference ?? "", "N° de facture", 80, true),
+      date: iso(p.date ?? r.date),
+      updatedAt: now,
+      updatedBy: u.id,
+    });
+    for (const key of ["amountHT", "vat", "vatRate", "vatMode"]) delete r[key];
+    Object.assign(r, amounts);
+    if (before.project) {
+      const old = d.projects.find((x) => same(x.id, before.project));
+      if (old) old.cost = fromCents(Math.max(0, Math.round((old.cost || 0) * 100) - Math.round(before.amount * 100)));
+    }
+    if (proj) proj.cost = fromCents(Math.round((proj.cost || 0) * 100) + Math.round(r.amount * 100));
+    result = r;
   } else if (action === "client.update") {
     const r = ref(d, "clients", p.id);
     if (

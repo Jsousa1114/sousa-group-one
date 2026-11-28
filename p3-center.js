@@ -220,6 +220,47 @@
       )
       .join("")}</tbody></table></div>`;
   }
+  // The VAT of a supplier invoice: read from the invoice when possible, always checked by the person.
+  const OCR_RATES = [8.1, 2.6, 3.8];
+  function ocrVatFields(data) {
+    const tax = Number(data.tax),
+      subtotal = Number(data.subtotal);
+    let mode = "included",
+      rate = 8.1;
+    if (data.tax !== null && data.tax !== undefined && data.tax !== "" && Number.isFinite(tax)) {
+      if (tax === 0) mode = "none";
+      else if (subtotal > 0) {
+        const read = (tax / subtotal) * 100;
+        const near = OCR_RATES.reduce((a, b) => (Math.abs(b - read) < Math.abs(a - read) ? b : a));
+        if (Math.abs(near - read) < 0.5) rate = near;
+      }
+    }
+    return `<label>TVA<select id="p3OcrVatMode">${[
+      ["included", "Montant TVA comprise (TTC)"],
+      ["excluded", "Montant hors TVA (la TVA s’ajoute)"],
+      ["none", "Pas de TVA"],
+    ]
+      .map(([v, t]) => `<option value="${v}"${v === mode ? " selected" : ""}>${t}</option>`)
+      .join("")}</select>${Number.isFinite(tax) && data.tax !== null && data.tax !== "" ? `<small class="p3-price-note">TVA lue sur la facture : ${esc(money(tax))}</small>` : ""}</label>
+          <label id="p3OcrVatRateLabel"${mode === "none" ? " hidden" : ""}>Taux de TVA<select id="p3OcrVatRate">${OCR_RATES.map((r) => `<option value="${r}"${r === rate ? " selected" : ""}>${String(r).replace(".", ",")} %</option>`).join("")}</select></label>`;
+  }
+  function ocrVatPreview() {
+    const out = document.getElementById("p3OcrVatPreview");
+    if (!out) return;
+    const mode = document.getElementById("p3OcrVatMode")?.value || "included";
+    const rateLabel = document.getElementById("p3OcrVatRateLabel");
+    if (rateLabel) rateLabel.hidden = mode === "none";
+    const entered = Math.round(Number(document.getElementById("p3OcrTotal")?.value || 0) * 100);
+    if (!(entered > 0)) return (out.textContent = "");
+    const rate = mode === "none" ? 0 : Number(document.getElementById("p3OcrVatRate")?.value || 8.1);
+    const ttc = mode === "excluded" ? Math.round(entered * (1 + rate / 100)) : entered;
+    const ht = mode === "excluded" ? entered : Math.round(entered / (1 + rate / 100));
+    out.textContent = mode === "none" ? `Total payé ${money(ttc / 100)} · sans TVA` : `Hors TVA ${money(ht / 100)} · TVA ${String(rate).replace(".", ",")} % ${money((ttc - ht) / 100)} · Total payé ${money(ttc / 100)}`;
+  }
+  for (const type of ["input", "change"])
+    document.addEventListener(type, (event) => {
+      if (["p3OcrTotal", "p3OcrVatMode", "p3OcrVatRate"].includes(event.target?.id)) ocrVatPreview();
+    });
   function confidenceNote(data) {
     const warnings = (Array.isArray(data.warnings) ? data.warnings : []).filter(Boolean).slice(0, 5);
     const low = typeof data.confidence === "number" && data.confidence < 0.7;
@@ -261,14 +302,17 @@
           <label>Fournisseur<input id="p3OcrSupplier" value="${esc(supplier)}"><small class="p3-price-note">${supplier ? (match.knownSupplier ? "Fournisseur déjà connu" : "Nouveau fournisseur") : ""}</small></label>
           <label>N° facture<input id="p3OcrReference" value="${esc(data.invoiceNumber || "")}" maxlength="80"></label>
           <label>Date<input id="p3OcrDate" type="date" value="${esc(data.date || today())}"></label>
-          <label>Total CHF<input id="p3OcrTotal" type="number" min="0" step="0.01" value="${esc(data.total ?? "")}"></label>
+          <label>Montant CHF<input id="p3OcrTotal" type="number" min="0" step="0.01" value="${esc(data.total ?? "")}"></label>
+          ${ocrVatFields(data)}
         </div>
+        <p id="p3OcrVatPreview" class="muted" role="status" aria-live="polite"></p>
         ${match.projectId ? `<p class="muted">Chantier reconnu sur la facture : <b>${esc(match.projectTitle || match.projectId)}</b> (présélectionné ci-dessus).</p>` : ""}
         ${confidenceNote(data)}
         <div class="form-actions">${canExpense() ? button("Créer la dépense", "create-expense", "primary") : ""}</div>
         ${invoiceItems(data)}
         ${rawDetails(data)}
       </article>`;
+      ocrVatPreview();
     } else {
       const items = Array.isArray(data.items) ? data.items.slice(0, 50) : [];
       const found = match.items || [];
@@ -699,6 +743,7 @@
         const supplier = document.getElementById("p3OcrSupplier")?.value || "";
         const amount = Number(document.getElementById("p3OcrTotal")?.value || 0);
         const date = document.getElementById("p3OcrDate")?.value || "";
+        const vatMode = document.getElementById("p3OcrVatMode")?.value || "included";
         if (!supplier.trim() || !(amount > 0) || !date)
           return core().toast("Vérifiez le fournisseur, la date et le total.");
         await core().mutate(
@@ -709,6 +754,8 @@
             supplier,
             reference: document.getElementById("p3OcrReference")?.value.trim() || "",
             amount,
+            vatMode,
+            vatRate: vatMode === "none" ? 0 : Number(document.getElementById("p3OcrVatRate")?.value || 8.1),
             date,
           },
           "expenses",
