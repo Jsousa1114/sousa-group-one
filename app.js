@@ -272,6 +272,7 @@ const UI_ICONS = {
   archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/>',
   pin: '<path d="M9 4h6l-1 6 3 3H7l3-3-1-6ZM12 13v8"/>',
   go: '<path d="m3 11 18-8-8 18-2-8-8-2Z"/>',
+  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6M9 16h4"/>',
   download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   more: '<circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/>',
@@ -435,8 +436,57 @@ function table(headers, rows) {
 const compactLayout = window.matchMedia?.("(max-width: 760px)") || { matches: false, addEventListener() {} };
 // Post-render layout helpers: one primary action per table row with the others
 // (including deletion) in a "⋯" menu, and on phones a "Plus" menu for page header actions.
+// Photos of a project: shown as thumbnails, loaded with the session (the files are private).
+const thumbCache = new Map();
+async function documentBlob(id) {
+  if (thumbCache.has(id)) return thumbCache.get(id);
+  const job = fetch("/api/state/documents/" + encodeURIComponent(id), { credentials: "same-origin" }).then((r) => {
+    if (!r.ok) throw new Error("Photo inaccessible.");
+    return r.blob();
+  });
+  thumbCache.set(id, job);
+  job.catch(() => thumbCache.delete(id));
+  return job;
+}
+function loadThumbnails(root) {
+  for (const img of root.querySelectorAll("img[data-doc-thumb]:not([data-loading])")) {
+    img.dataset.loading = "1";
+    documentBlob(img.dataset.docThumb)
+      .then((blob) => (img.src = URL.createObjectURL(blob)))
+      .catch(() => img.closest(".pj-photo")?.classList.add("broken"));
+  }
+}
+function showPhoto(id) {
+  const doc = find("documents", id);
+  document.querySelector(".pj-lightbox")?.remove();
+  const box = document.createElement("div");
+  box.className = "pj-lightbox";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", doc?.name || "Photo");
+  box.innerHTML = `<div class="pj-lightbox-bar"><span>${esc(doc?.name || "Photo")}</span><button type="button" class="btn secondary" data-action="download" data-id="${esc(id)}">Télécharger</button><button type="button" class="pj-lightbox-close" aria-label="Fermer">${uiIcon("x")}</button></div><img alt="${esc(doc?.name || "Photo")}">`;
+  const opener = document.activeElement;
+  document.body.append(box);
+  const close = () => {
+    box.remove();
+    opener?.focus?.();
+  };
+  box.addEventListener("click", (e) => {
+    if (e.target === box || e.target.closest(".pj-lightbox-close")) close();
+  });
+  // Escape closes the photo only, not the sheet behind it.
+  box.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation();
+    close();
+  });
+  box.querySelector(".pj-lightbox-close").focus();
+  documentBlob(id)
+    .then((blob) => (box.querySelector("img").src = URL.createObjectURL(blob)))
+    .catch((e) => box.querySelector("img").replaceWith(Object.assign(document.createElement("p"), { textContent: e.message })));
+}
 function enhanceContent(root) {
   if (!root) return;
+  loadThumbnails(root);
   for (const cell of root.querySelectorAll("table.data-table td.cell-actions:not([data-enhanced])")) {
     cell.dataset.enhanced = "1";
     const buttons = [...cell.querySelectorAll(":scope > button.btn")];
@@ -2884,7 +2934,7 @@ function expensePreview() {
       ? `Total payé ${money(t.ttc)} · sans TVA`
       : `Hors TVA ${money(t.ht)} · TVA ${vatNumber(t.rate)} % ${money(t.vat)} · Total payé ${money(t.ttc)}`;
 }
-function expenseForm(id) {
+function expenseForm(id, preset = {}) {
   const r = id ? find("expenses", id) : null;
   if (id && !r) return;
   const fields = schemas.expenses.filter(([key]) => !["amount", "date", ...(r ? ["company"] : [])].includes(key));
@@ -2894,6 +2944,9 @@ function expenseForm(id) {
     (r ? `<input type="hidden" name="id" value="${esc(r.id)}">` : "") +
       expenseVatFields(r || {}) +
       field(["date", "Date de la facture", "date", r?.date || ""]) +
+      (r
+        ? ""
+        : `<label for="f_receipt">Ticket ou facture (photo ou PDF, facultatif)</label><input id="f_receipt" name="receipt" type="file" accept="image/*,application/pdf"><p class="muted">Il est rangé avec les documents du chantier choisi.</p>`) +
       `<p class="muted">La TVA des achats est récupérée : seul le montant hors TVA compte dans le coût du chantier.${r ? " Le coût du chantier est corrigé automatiquement." : ""}</p>`,
     r ? "Modifier la dépense" : menus.expenses[0],
   );
@@ -2905,7 +2958,15 @@ function expenseForm(id) {
       project.insertAdjacentHTML("beforeend", `<option value="${esc(r.project)}">${esc(name("projects", r.project))}</option>`);
       project.value = r.project;
     }
+  } else if (preset.project && find("projects", preset.project)) {
+    const project = find("projects", preset.project);
+    $("f_company").value = project.company;
+    $("f_project").value = project.id;
   } else if (company && $("f_company")) $("f_company").value = company;
+  if (preset.returnProject) {
+    $("entityForm").dataset.returnProject = preset.returnProject;
+    if (preset.returnView) $("entityForm").dataset.returnView = preset.returnView;
+  }
   expensePreview();
 }
 function newForm(k) {
@@ -3060,6 +3121,107 @@ function clientEdit(id) {
   for (const [key] of fields)
     $("f_" + key).value = client[key] ?? (key === "country" ? "CH" : "");
 }
+// ---- Adding to a project from its sheet: photos, documents, purchases ----
+const UPLOAD_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "text/plain"];
+const isPhoto = (d) => /^image\//.test(d?.mime || "") || /\.(jpe?g|png|webp)$/i.test(d?.name || "");
+// Photos from a phone are large: they are made smaller (2000 px, JPEG) before being sent.
+async function fileForUpload(file) {
+  let blob = file,
+    name = file.name || "fichier",
+    type = file.type || "";
+  const image = type.startsWith("image/") || /\.(heic|heif)$/i.test(name);
+  if (image && (file.size > 1.5 * 1024 * 1024 || !UPLOAD_TYPES.includes(type))) {
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(file);
+    } catch {
+      throw new Error(`« ${name} » : format de photo non pris en charge (JPG, PNG ou WebP).`);
+    }
+    const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error(`« ${name} » : photo illisible.`))), "image/jpeg", 0.85));
+    type = "image/jpeg";
+    name = name.replace(/\.[^.]+$/, "") + ".jpg";
+  }
+  if (!UPLOAD_TYPES.includes(type)) throw new Error(`« ${name} » : formats acceptés PDF, JPG, PNG, WebP ou texte.`);
+  if (blob.size > 5 * 1024 * 1024) throw new Error(`« ${name} » dépasse 5 Mo.`);
+  const content = await new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1]);
+    r.onerror = () => reject(new Error(`« ${name} » : lecture impossible.`));
+    r.readAsDataURL(blob);
+  });
+  return { name: name.slice(0, 200), mime: type, content };
+}
+// Several files in a row, each with the revision the previous one returned.
+async function uploadToProject(projectId, files, { visibility = "team", prefix = "", onProgress } = {}) {
+  const project = find("projects", projectId);
+  if (!project) throw new Error("Chantier introuvable.");
+  let rev = revision,
+    done = 0;
+  try {
+    for (const file of files) {
+      const ready = await fileForUpload(file);
+      if (prefix) ready.name = (prefix + ready.name).slice(0, 200);
+      const out = await api("state/documents", {
+        action: "document",
+        payload: { company: project.company, project: project.id, visibility, ...ready },
+        revision: rev,
+        requestId: crypto.randomUUID(),
+      });
+      rev = out.revision;
+      done++;
+      onProgress?.(done, files.length);
+    }
+  } finally {
+    if (done) await refresh().catch(() => {});
+  }
+  return done;
+}
+// Back to the sheet the person came from (the project sheet or the full sheet).
+function backToProject(id, view) {
+  if (!id || !find("projects", id)) return closeModal(true);
+  if (view === "full" && window.SGOProSuite?.openProject) return window.SGOProSuite.openProject(id).catch((e) => notice(e.message));
+  projectModal(id);
+}
+function projectAddBar(id, view = "") {
+  const back = view ? ` data-return="${esc(view)}"` : "";
+  const item = (label, icon, action) => `<button type="button" class="pj-add-btn" data-action="${action}" data-id="${esc(id)}"${back}>${uiIcon(icon)}<span>${label}</span></button>`;
+  return profile.role === "client"
+    ? ""
+    : `<section class="pj-add" aria-label="Ajouter au chantier"><span class="pj-add-title">${uiIcon("plus")} Ajouter au chantier</span><div class="pj-add-buttons">${item("Photos", "camera", "project-photos")}${item("Document", "file", "project-docs")}${can(createRoles.expenses) ? item("Achat", "receipt", "project-purchase") : ""}</div></section>`;
+}
+function projectFilesForm(id, kind = "photos", view = "") {
+  const p = find("projects", id);
+  if (!p) return;
+  const photos = kind === "photos";
+  formShell(
+    [],
+    "project-files",
+    `<input type="hidden" name="project" value="${esc(id)}"><p class="pj-form-project">${uiIcon("building")}<span>${esc(p.title)}</span></p><input id="f_files" class="pj-file-input" name="files" type="file" multiple accept="${photos ? "image/*" : "application/pdf,image/jpeg,image/png,image/webp,text/plain"}"><label class="pj-drop" for="f_files">${uiIcon(photos ? "camera" : "file")}<b>${photos ? "Prendre ou choisir des photos" : "Choisir des documents"}</b><span>${photos ? "Plusieurs à la fois. Elles sont réduites automatiquement pour l’envoi." : "PDF, photo ou texte · 5 Mo maximum par fichier."}</span></label><div id="projectFilesPreview" class="pj-preview" aria-live="polite"></div><label for="f_visibility">Visible par</label><select id="f_visibility" name="visibility"><option value="team">L’équipe uniquement</option>${can(ops) ? '<option value="client">L’équipe et le client</option>' : ""}</select>`,
+    photos ? "Photos du chantier" : "Documents du chantier",
+  );
+  const f = $("entityForm");
+  f.dataset.returnProject = id;
+  if (view) f.dataset.returnView = view;
+  f.querySelector('button[type="submit"]').textContent = "Envoyer";
+}
+function previewChosenFiles(input) {
+  const box = $("projectFilesPreview");
+  if (!box) return;
+  const files = [...(input.files || [])];
+  box.innerHTML = files.length
+    ? `<p class="muted">${files.length} fichier${files.length > 1 ? "s" : ""} choisi${files.length > 1 ? "s" : ""}</p><ul>${files
+        .slice(0, 24)
+        .map((file) => `<li>${file.type.startsWith("image/") ? `<img alt="" data-preview>` : uiIcon("file")}<span>${esc(file.name)}</span></li>`)
+        .join("")}</ul>`
+    : "";
+  box.querySelectorAll("img[data-preview]").forEach((img, i) => (img.src = URL.createObjectURL(files.filter((x) => x.type.startsWith("image/"))[i])));
+}
 // The project sheet (« Chantiers » → « Ouvrir »): what it is, where, who, what to do next.
 function projectTile(label, icon, attrs, kind = "") {
   return `<button type="button" class="pj-action${kind ? " " + kind : ""}" ${attrs}>${uiIcon(icon)}<span>${esc(label)}</span></button>`;
@@ -3101,7 +3263,6 @@ function projectModal(id) {
         : "",
     p.address ? projectTile("Y aller", "go", `data-action="go-to" data-id="${esc(p.address)}"`) : "",
     can(ops) ? projectTile("Modifier le suivi", "edit", `data-action="project-edit" data-id="${esc(id)}"`) : "",
-    profile.role !== "client" ? projectTile("Ajouter un fichier", "paperclip", `data-action="document-form" data-id="${esc(id)}"`) : "",
   ].filter(Boolean);
   const info = [
     client || p.clientId
@@ -3124,16 +3285,41 @@ function projectModal(id) {
             : '<p class="muted">Aucun devis ni facture pour ce chantier.</p>'
         }</section>`
       : "";
-  const files = `<section class="pj-section"><div class="pj-section-head"><h3>Documents et photos <span class="pj-count">${docs.length}</span></h3></div>${
-    docs.length
-      ? `<ul class="pj-list">${docs
+  const photos = docs.filter(isPhoto);
+  const others = docs.filter((d) => !isPhoto(d));
+  const purchases = (state.expenses || []).filter((x) => !x.deletedAt && same(x.project, id));
+  const photoGrid = `<section class="pj-section"><div class="pj-section-head"><h3>Photos <span class="pj-count">${photos.length}</span></h3></div>${
+    photos.length
+      ? `<ul class="pj-photos">${photos
+          .map(
+            (d) =>
+              `<li><button type="button" class="pj-photo" data-action="photo-open" data-id="${esc(d.id)}" title="${esc(d.name)}"><img data-doc-thumb="${esc(d.id)}" alt="${esc(d.name)}"></button>${canDeleteDoc(d) ? `<button type="button" class="pj-icon-btn pj-photo-del" data-action="record-delete" data-id="documents:${esc(d.id)}" title="Supprimer ${esc(d.name)}" aria-label="Supprimer ${esc(d.name)}">${uiIcon("trash")}</button>` : ""}</li>`,
+          )
+          .join("")}</ul>`
+      : '<p class="muted">Aucune photo. Ajoutez les photos avant, pendant et après les travaux avec « Photos ».</p>'
+  }</section>`;
+  const purchaseList = can(createRoles.expenses)
+    ? `<section class="pj-section"><div class="pj-section-head"><h3>Achats <span class="pj-count">${purchases.length}</span></h3>${purchases.length ? `<span class="muted">${money(purchases.reduce((t, x) => t + (Number(x.amount) || 0), 0))} payés</span>` : ""}</div>${
+        purchases.length
+          ? `<ul class="pj-list">${purchases
+              .map(
+                (x) =>
+                  `<li><span class="pj-file-icon">${uiIcon("receipt")}</span><span class="pj-list-main"><b>${esc(x.supplier || "Achat")}</b><small>${[date(x.date), x.reference ? "N° " + x.reference : "", x.vatMode === "none" ? "sans TVA" : x.amountHT !== undefined ? "HT " + money(x.amountHT) : ""].filter(Boolean).map(esc).join(" · ")}</small></span><b class="pj-amount">${money(x.amount)}</b><button type="button" class="btn secondary" data-action="expense-edit" data-id="${esc(x.id)}" data-project="${esc(id)}">Modifier</button></li>`,
+              )
+              .join("")}</ul>`
+          : '<p class="muted">Aucun achat enregistré pour ce chantier.</p>'
+      }</section>`
+    : "";
+  const files = `${photoGrid}<section class="pj-section"><div class="pj-section-head"><h3>Documents <span class="pj-count">${others.length}</span></h3></div>${
+    others.length
+      ? `<ul class="pj-list">${others
           .map(
             (d) =>
               `<li><span class="pj-file-icon">${uiIcon(/\.(jpe?g|png|webp|heic)$/i.test(d.name || "") ? "image" : "file")}</span><span class="pj-list-main"><b>${esc(d.name)}</b><small>${[d.createdAt ? date(d.createdAt) : "", d.size ? Math.ceil(d.size / 1024) + " Ko" : ""].filter(Boolean).join(" · ")}</small></span><span class="pj-list-actions"><button type="button" class="btn secondary" data-action="download" data-id="${esc(d.id)}">Télécharger</button>${canDeleteDoc(d) ? `<button type="button" class="pj-icon-btn" data-action="record-delete" data-id="documents:${esc(d.id)}" title="Supprimer ${esc(d.name)}" aria-label="Supprimer ${esc(d.name)}">${uiIcon("trash")}</button>` : ""}</span></li>`,
           )
           .join("")}</ul>`
-      : `<p class="muted">Aucun fichier pour l’instant. Ajoutez les plans, photos et bons de livraison du chantier.</p>`
-  }</section>`;
+      : `<p class="muted">Aucun document. Ajoutez les plans, devis fournisseurs et bons de livraison avec « Document ».</p>`
+  }</section>${purchaseList}`;
   modal(
     p.title,
     `<div class="pj-sheet" data-project="${esc(id)}">
@@ -3143,6 +3329,7 @@ function projectModal(id) {
       </header>
       ${p.description ? `<p class="pj-description preserve-lines">${esc(p.description)}</p>` : ""}
       <nav class="pj-actions" aria-label="Actions du chantier" data-project-tools="${esc(id)}">${actions.join("")}</nav>
+      ${projectAddBar(id)}
       <section class="pj-infos">${info}</section>
       <section class="pj-section pj-profit" data-profit-summary="${esc(id)}" hidden></section>
       ${billing}
@@ -4104,7 +4291,13 @@ document.addEventListener("click", async (e) => {
     } else if (a === "client-edit") {
       clientEdit(id);
     } else if (a === "expense-edit") {
-      expenseForm(id);
+      expenseForm(id, b.dataset.project ? { returnProject: b.dataset.project, returnView: b.dataset.return } : {});
+    } else if (a === "project-photos" || a === "project-docs") {
+      projectFilesForm(id, a === "project-photos" ? "photos" : "documents", b.dataset.return || "");
+    } else if (a === "project-purchase") {
+      expenseForm(null, { project: id, returnProject: id, returnView: b.dataset.return || "" });
+    } else if (a === "photo-open") {
+      showPhoto(id);
     } else if (a === "client-card") {
       clientCard(id);
     } else if (a === "site-add") {
@@ -4523,6 +4716,42 @@ document.addEventListener("submit", async (e) => {
       toast("Mot de passe changé. Reconnectez-vous.");
       return;
     }
+    if (k === "project-files") {
+      const files = [...(f.elements.files?.files || [])];
+      if (!files.length) throw new Error("Choisissez au moins un fichier.");
+      const submit = f.querySelector('button[type="submit"]');
+      const status = $("projectFilesPreview");
+      pending = true;
+      submit.disabled = true;
+      try {
+        const done = await uploadToProject(p.project, files, {
+          visibility: p.visibility,
+          onProgress: (n, t) => status?.firstElementChild && (status.firstElementChild.textContent = `Envoyé : ${n} sur ${t}…`),
+        });
+        toast(`${done} fichier${done > 1 ? "s" : ""} ajouté${done > 1 ? "s" : ""} au chantier.`);
+      } finally {
+        pending = false;
+        submit.disabled = false;
+      }
+      backToProject(p.project, f.dataset.returnView);
+      return;
+    }
+    if (k === "expenses" || k === "expense.update") {
+      const receipt = p.receipt && p.receipt.size ? p.receipt : null;
+      delete p.receipt;
+      if (receipt && !p.project) throw new Error("Choisissez le chantier où ranger le ticket.");
+      const result = await mutate(k === "expenses" ? "create" : k, p, k === "expenses" ? "expenses" : undefined, "state/command", f);
+      if (!result) return;
+      if (receipt) {
+        try {
+          await uploadToProject(p.project, [receipt], { prefix: `Ticket ${result.supplier || ""} ${date(result.date)} – `.replace(/\s+/g, " ") });
+        } catch (err) {
+          notice("Achat enregistré, mais le ticket n’a pas pu être ajouté : " + err.message);
+        }
+      }
+      if (f.dataset.returnProject) backToProject(f.dataset.returnProject, f.dataset.returnView);
+      return;
+    }
     if (k === "document") {
       const file = data.get("file");
       if (!file.size || file.size > 5 * 1024 * 1024)
@@ -4648,6 +4877,7 @@ document.addEventListener("input", (e) => {
   if (e.target.id === "conversationSearch") filterChatConversations(e.target.value);
 });
 document.addEventListener("change", async (e) => {
+  if (e.target.id === "f_files") previewChosenFiles(e.target);
   if (["vatMode", "vatRate"].includes(e.target.name) && $("expenseVatPreview")) expensePreview();
   if (e.target.id === "chatFile") {
     const file = e.target.files?.[0];
@@ -4744,6 +4974,8 @@ window.addEventListener("online", () => {
 });
 window.SGOChatCore = {
   updateBadges,
+  badge,
+  projectAddBar,
   api,
   mutate,
   command,

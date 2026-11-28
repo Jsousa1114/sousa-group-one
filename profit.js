@@ -53,6 +53,8 @@ function hourlyCost(e, raw) {
 const netOf = (doc) => (Number.isFinite(Number(doc?.net)) && doc.net !== "" ? num(doc.net) : num(doc?.amount));
 const htRatio = (doc) => (num(doc?.amount) > 0 ? netOf(doc) / num(doc.amount) : 1);
 const isCredit = (p) => p?.kind === "credit";
+// Hours are validated with the status « Validé » (time.approve); « Validée » is accepted too.
+const isValidated = (t) => t?.status === "Validé" || t?.status === "Validée";
 
 // The project's documents, as the project sheet and the dashboards see them.
 function projectDocuments(data, p) {
@@ -84,7 +86,7 @@ function projectProfit(data, p, { movements = [], changeOrders = [], settings = 
   // Labour: validated hours, each at its employee's hourly cost.
   const employees = new Map((data.employees || []).map((e) => [String(e.id), e]));
   const hours = (data.time || []).filter((t) => same(t.project, p.id) && !t.deletedAt);
-  const validated = hours.filter((t) => t.status === "Validée");
+  const validated = hours.filter(isValidated);
   let labour = 0,
     labourHours = 0,
     unvaluedHours = 0;
@@ -101,7 +103,7 @@ function projectProfit(data, p, { movements = [], changeOrders = [], settings = 
     row.cost += h * rate;
     people.set(String(t.employeeId), row);
   }
-  const pendingHours = hours.filter((t) => t.status !== "Validée").reduce((n, t) => n + num(t.hours), 0);
+  const pendingHours = hours.filter((t) => !isValidated(t)).reduce((n, t) => n + num(t.hours), 0);
 
   // Material: what left the stock for this project, less what came back (transfers cancel out).
   const items = new Map((data.inventory || []).map((x) => [String(x.id), x]));
@@ -211,4 +213,4 @@ function total(rows) {
   return t;
 }
 
-module.exports = { DEFAULTS, settingsOf, hourlyCost, projectProfit, total, netOf };
+module.exports = { DEFAULTS, settingsOf, hourlyCost, projectProfit, total, netOf, isValidated };

@@ -42,10 +42,10 @@ test("a project's profitability: the example of the analysis, credit notes, chan
       { invoice: "F1", amount: 1081, kind: "credit" },
     ],
     time: [
-      { project: "P1", employeeId: "e1", hours: 60, status: "Validée" },
-      { project: "P1", employeeId: "e2", hours: 4, status: "Validée" },
+      { project: "P1", employeeId: "e1", hours: 60, status: "Validé" },
+      { project: "P1", employeeId: "e2", hours: 4, status: "Validé" },
       { project: "P1", employeeId: "e1", hours: 8, status: "En attente" },
-      { project: "P2", employeeId: "e1", hours: 100, status: "Validée" },
+      { project: "P2", employeeId: "e1", hours: 100, status: "Validé" },
     ],
     expenses: [
       { project: "P1", amount: 3243, vatRate: 8.1 },
@@ -119,7 +119,7 @@ test.before(async () => {
   d.clients = [{ id: "c1", company: "home", name: "Ambassade", email: "a@amb.test", city: "Berne" }];
   d.employees = [{ id: "e1", name: "Léa", company: "home", companies: ["home"], status: "Actif", salary: 6000, salaryPeriod: "monthly", weeklyHours: 42, activity: 100, vacation: 25 }];
   d.projects = [{ id: "SH-1", company: "home", clientId: "c1", title: "Rénovation", address: "Rue 1", status: "En cours", team: ["e1"], budget: 10810, cost: 0, start: "2026-11-01", end: "2026-12-01" }];
-  d.time = [{ id: "t1", project: "SH-1", employeeId: "e1", hours: 10, status: "Validée", date: "2026-11-10" }];
+  d.time = [{ id: "t1", project: "SH-1", employeeId: "e1", hours: 10, status: "Validé", date: "2026-11-10" }];
   const inv = D.applyCommand(d, admin, { action: "create", collection: "invoices", payload: { company: "home", clientId: "c1", project: "SH-1", title: "Travaux", date: "2026-11-01", due: "2026-11-30", lines: [{ description: "Travaux", quantity: 1, unitPrice: 1000, vatRate: 8.1 }] } }).result;
   D.applyCommand(d, admin, { action: "invoice.issue", payload: { id: inv.id } });
   invoiceId = inv.id;
@@ -223,4 +223,22 @@ test("planned hours and material on a project; VAT rate on an expense", async ()
   const exp = D.applyCommand(d, { id: 1, role: "admin", company: "group" }, { action: "create", collection: "expenses", payload: { company: "home", supplier: "X", amount: 100, vatRate: 2.6, date: "2026-11-01" } }).result;
   assert.equal(exp.vatRate, 2.6);
   assert.throws(() => D.applyCommand(d, { id: 1, role: "admin", company: "group" }, { action: "create", collection: "expenses", payload: { company: "home", supplier: "X", amount: 100, vatRate: 50, date: "2026-11-01" } }), /TVA invalide/);
+});
+
+test("hours validated with « Valider » count in the project's labour (status « Validé »)", () => {
+  const d = D.emptyState();
+  d.employees = [{ id: "e1", name: "Monteur", company: "home", salary: 5000, weeklyHours: 42, status: "Actif", vacation: 20 }];
+  d.clients = [{ id: "c1", company: "home", name: "Client", email: "c@test.invalid", city: "Nyon" }];
+  d.projects = [{ id: "P1", company: "home", clientId: "c1", title: "Chantier", team: ["e1"] }];
+  d.time = [{ id: "t1", project: "P1", employeeId: "e1", hours: 8, status: "À valider", date: "2026-11-20" }];
+  let r = P.projectProfit(d, d.projects[0]);
+  assert.equal(r.costs.labourHours, 0);
+  assert.equal(r.costs.pendingHours, 8);
+  D.applyCommand(d, { id: 1, role: "admin", company: "group" }, { action: "time.approve", payload: { id: "t1" } });
+  assert.equal(d.time[0].status, "Validé");
+  r = P.projectProfit(d, d.projects[0]);
+  assert.equal(r.costs.labourHours, 8);
+  assert.equal(r.costs.pendingHours, 0);
+  assert.ok(r.costs.labour > 0);
+  assert.equal(r.warnings.some((w) => /pas encore validées/.test(w)), false);
 });
