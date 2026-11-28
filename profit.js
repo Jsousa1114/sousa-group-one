@@ -120,6 +120,11 @@ function projectProfit(data, p, { movements = [], changeOrders = [], settings = 
   let purchases = 0,
     assumedVat = 0;
   for (const x of expenses) {
+    // Recorded with its VAT choice: the amount excluding VAT is known.
+    if (x.vatMode && Number.isFinite(Number(x.amountHT)) && x.amountHT !== "" && x.amountHT !== null) {
+      purchases += num(x.amountHT);
+      continue;
+    }
     const rate = x.vatRate === undefined || x.vatRate === null || x.vatRate === "" ? (assumedVat++, s.purchaseVat) : num(x.vatRate);
     purchases += num(x.amount) / (1 + rate / 100);
   }

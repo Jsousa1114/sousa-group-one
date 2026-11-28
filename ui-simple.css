@@ -189,3 +189,16 @@ body:not(.light) .tone-ok .home-todo-icon { color:#8fdcae; }
   .site-row .site-zip { grid-column:1; grid-row:3; }
   .site-row .site-city { grid-column:2 / 4; grid-row:3; }
 }
+
+/* Expenses: the VAT choice (included, excluded, none) next to the amount. */
+.expense-vat { border:1px solid var(--border); border-radius:10px; padding:10px 14px 14px; margin:14px 0 4px; min-width:0; }
+.expense-vat legend { font-weight:700; padding:0 6px; }
+.expense-vat-modes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+#entityForm .expense-vat-mode { display:flex; align-items:flex-start; gap:8px; margin:0; padding:10px; border:1px solid var(--border); border-radius:8px; background:var(--panel); cursor:pointer; }
+#entityForm .expense-vat-mode:has(input:checked) { border-color:var(--action); box-shadow:inset 0 0 0 1px var(--action); background:#fff; }
+.expense-vat-mode input { width:18px; height:18px; min-height:0; margin:2px 0 0; flex-shrink:0; }
+.expense-vat-mode span { display:grid; gap:2px; }
+.expense-vat-mode small { color:var(--muted); font-weight:400; }
+.expense-vat [hidden] { display:none !important; }
+.expense-vat-preview { margin:12px 0 0; font-weight:600; }
+@media (max-width:640px) { .expense-vat-modes { grid-template-columns:1fr; } }

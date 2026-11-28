@@ -2293,7 +2293,8 @@ const columns = {
     ["supplier", "Fournisseur"],
     ["reference", "N° facture"],
     ["project", "Chantier"],
-    ["amount", "Montant"],
+    ["amount", "Montant payé"],
+    ["vatInfo", "TVA"],
     ["date", "Date"],
   ],
   inventory: [
@@ -2402,6 +2403,8 @@ function genericPage(k) {
         ...cols.map(([f]) =>
           k === "clients" && ["name", "email", "phone"].includes(f)
             ? clientCell(r, f)
+            : k === "expenses" && ["project", "vatInfo"].includes(f)
+            ? expenseCell(r, f)
             : ["amount", "buy", "sell", "salary"].includes(f)
             ? money(r[f])
             : ["date", "next", "service"].includes(f)
@@ -2423,7 +2426,10 @@ function genericPage(k) {
                         : esc(r[f] ?? "—"),
         ),
         ...(recordDeleteRoles[k] && can(recordDeleteRoles[k])
-          ? [deleteRecordButton(k, r)]
+          ? [
+              (k === "expenses" ? btn("Modifier", "expense-edit", r.id) + " " : "") +
+                deleteRecordButton(k, r),
+            ]
           : []),
         ...(k === "employees"
           ? [
@@ -2563,7 +2569,7 @@ const schemas = {
     ["supplier", "Fournisseur"],
     ["reference", "N° de facture", "text?"],
     ["project", "Chantier", "@projects?"],
-    ["amount", "Montant CHF (TVA comprise)", "number"],
+    ["amount", "Montant CHF", "number"],
     ["date", "Date", "date"],
   ],
   inventory: [
@@ -2816,9 +2822,96 @@ function loadBillingSettings() {
             ? 30
             : "");
 }
+// An expense: what was paid and its VAT, entered VAT included, excluding VAT, or without VAT.
+const EXPENSE_VAT_RATES = [
+  ["8.1", "8,1 % (taux normal)"],
+  ["2.6", "2,6 % (taux réduit)"],
+  ["3.8", "3,8 % (hébergement)"],
+];
+const EXPENSE_VAT_MODES = [
+  ["included", "TVA comprise", "Le montant est le total payé (TTC)"],
+  ["excluded", "Hors TVA", "La TVA s’ajoute au montant (HT)"],
+  ["none", "Pas de TVA", "Aucune TVA sur cet achat"],
+];
+const vatNumber = (rate) => String(rate).replace(".", ",");
+// The amounts of an expense, as the server computes them (in centimes).
+function expenseSplit(amount, mode, rate) {
+  const entered = Math.round((Number(amount) || 0) * 100);
+  const r = mode === "none" ? 0 : Number(rate) || 0;
+  const ttc = mode === "excluded" ? Math.round(entered * (1 + r / 100)) : entered;
+  const ht = mode === "excluded" ? entered : Math.round(entered / (1 + r / 100));
+  return { ht: ht / 100, vat: (ttc - ht) / 100, ttc: ttc / 100, rate: r };
+}
+function expenseCell(r, f) {
+  if (f === "project") return r.project ? esc(name("projects", r.project)) : "—";
+  if (r.vatMode === "none" || (r.vatMode === undefined && Number(r.vatRate) === 0 && r.vatRate !== undefined && r.vatRate !== "")) return "Sans TVA";
+  if (r.vatMode) return `${esc(vatNumber(r.vatRate))} % · ${money(r.vat)}<br><small class="muted">HT ${money(r.amountHT)}</small>`;
+  if (r.vatRate !== undefined && r.vatRate !== null && r.vatRate !== "") return `${esc(vatNumber(r.vatRate))} % comprise`;
+  return '<span class="muted">Non précisée</span>';
+}
+function expenseVatFields(r = {}) {
+  const mode = r.vatMode || (r.id && Number(r.vatRate) === 0 && r.vatRate !== undefined && r.vatRate !== "" ? "none" : "included");
+  const rate = r.vatRate !== undefined && r.vatRate !== null && r.vatRate !== "" && Number(r.vatRate) > 0 ? String(Number(r.vatRate)) : "8.1";
+  const rates = EXPENSE_VAT_RATES.some(([v]) => v === rate) ? EXPENSE_VAT_RATES : [...EXPENSE_VAT_RATES, [rate, vatNumber(rate) + " %"]];
+  const amount = mode === "excluded" ? r.amountHT : r.amount;
+  return (
+    field(["amount", "Montant CHF", "number", amount ?? ""]) +
+    `<fieldset class="expense-vat"><legend>TVA</legend><div class="expense-vat-modes">${EXPENSE_VAT_MODES.map(
+      ([value, label, hint]) =>
+        `<label class="expense-vat-mode"><input type="radio" name="vatMode" value="${value}"${value === mode ? " checked" : ""}><span><b>${esc(label)}</b><small>${esc(hint)}</small></span></label>`,
+    ).join("")}</div><label for="f_vatRate" data-expense-rate>Taux de TVA</label><select id="f_vatRate" name="vatRate" data-expense-rate>${rates
+      .map(([value, label]) => `<option value="${esc(value)}"${value === rate ? " selected" : ""}>${esc(label)}</option>`)
+      .join("")}</select><p id="expenseVatPreview" class="expense-vat-preview" role="status" aria-live="polite"></p></fieldset>`
+  );
+}
+// Keeps the amount's label and the HT / TVA / total line in step with the choice.
+function expensePreview() {
+  const f = $("entityForm");
+  const out = $("expenseVatPreview");
+  if (!f || !out) return;
+  const mode = f.querySelector("[name=vatMode]:checked")?.value || "included";
+  for (const node of f.querySelectorAll("[data-expense-rate]")) node.hidden = mode === "none";
+  const label = f.querySelector("label[for=f_amount]");
+  if (label) label.textContent = mode === "included" ? "Montant payé CHF (TVA comprise)" : mode === "excluded" ? "Montant CHF hors TVA" : "Montant payé CHF";
+  const amount = f.elements.amount?.value;
+  if (!(Number(amount) > 0)) {
+    out.textContent = "Saisissez le montant : le détail hors TVA, TVA et total s’affiche ici.";
+    return;
+  }
+  const t = expenseSplit(amount, mode, f.elements.vatRate?.value);
+  out.textContent =
+    mode === "none"
+      ? `Total payé ${money(t.ttc)} · sans TVA`
+      : `Hors TVA ${money(t.ht)} · TVA ${vatNumber(t.rate)} % ${money(t.vat)} · Total payé ${money(t.ttc)}`;
+}
+function expenseForm(id) {
+  const r = id ? find("expenses", id) : null;
+  if (id && !r) return;
+  const fields = schemas.expenses.filter(([key]) => !["amount", "date", ...(r ? ["company"] : [])].includes(key));
+  formShell(
+    fields,
+    r ? "expense.update" : "expenses",
+    (r ? `<input type="hidden" name="id" value="${esc(r.id)}">` : "") +
+      expenseVatFields(r || {}) +
+      field(["date", "Date de la facture", "date", r?.date || ""]) +
+      `<p class="muted">La TVA des achats est récupérée : seul le montant hors TVA compte dans le coût du chantier.${r ? " Le coût du chantier est corrigé automatiquement." : ""}</p>`,
+    r ? "Modifier la dépense" : menus.expenses[0],
+  );
+  if (r) {
+    for (const [key] of fields) $("f_" + key).value = r[key] ?? "";
+    // A project that is no longer listed stays attached.
+    const project = $("f_project");
+    if (project && r.project && project.value !== String(r.project)) {
+      project.insertAdjacentHTML("beforeend", `<option value="${esc(r.project)}">${esc(name("projects", r.project))}</option>`);
+      project.value = r.project;
+    }
+  } else if (company && $("f_company")) $("f_company").value = company;
+  expensePreview();
+}
 function newForm(k) {
   if (!schemas[k]) return;
   if (["quotes", "invoices"].includes(k)) return financeForm(k);
+  if (k === "expenses") return expenseForm();
   formShell(
     schemas[k],
     k,
@@ -2826,9 +2919,7 @@ function newForm(k) {
       ? `<h4 class="spaced">Lignes du document</h4><div id="lines">${lineRow()}</div>${btn("Ajouter une ligne", "add-line")}`
       : k === "clients"
         ? contactsEditor({}) + field(["notes", "Remarques (accès, consignes, interlocuteurs…)", "textarea?"])
-        : k === "expenses"
-          ? `<label for="f_vatRate">TVA comprise dans le montant</label><select id="f_vatRate" name="vatRate"><option value="8.1" selected>8,1 % (taux normal)</option><option value="2.6">2,6 % (taux réduit)</option><option value="3.8">3,8 % (hébergement)</option><option value="0">Sans TVA</option></select><p class="muted">La TVA des achats est récupérée : seul le montant hors TVA compte dans le coût du chantier.</p>`
-          : "",
+        : "",
     k === "clients" ? "Nouveau client" : menus[k][0],
   );
   if (k === "clients") arrangeClientForm({});
@@ -3943,6 +4034,8 @@ document.addEventListener("click", async (e) => {
       }
     } else if (a === "client-edit") {
       clientEdit(id);
+    } else if (a === "expense-edit") {
+      expenseForm(id);
     } else if (a === "client-card") {
       clientCard(id);
     } else if (a === "site-add") {
@@ -4474,9 +4567,11 @@ document.addEventListener("input", (e) => {
   if (["f_address", "f_site"].includes(e.target.id)) delete e.target.dataset.auto;
   if (e.target.closest(".invoice-line") || e.target.name === "depositPercent")
     financeTotals();
+  if (["amount", "vatMode", "vatRate"].includes(e.target.name) && $("expenseVatPreview")) expensePreview();
   if (e.target.id === "conversationSearch") filterChatConversations(e.target.value);
 });
 document.addEventListener("change", async (e) => {
+  if (["vatMode", "vatRate"].includes(e.target.name) && $("expenseVatPreview")) expensePreview();
   if (e.target.id === "chatFile") {
     const file = e.target.files?.[0];
     if (!file) return;
