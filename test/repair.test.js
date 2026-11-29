@@ -226,3 +226,16 @@ test("a prospect can be edited without an e-mail, and changed by hand", async ()
   assert.equal(active.result.status, "Actif");
   assert.throws(() => D.applyCommand(active.data, admin, { action: "client.update", payload: { id: "p1", status: "Ancien" } }), /Statut du client invalide/);
 });
+
+test("a repair's invoice takes the last prices used for travel and labour", () => {
+  const d = D.emptyState();
+  d.clients = [{ id: "c1", name: "Régie", company: "home", city: "Lausanne", status: "Actif" }];
+  const admin = { id: 1, role: "admin", company: "group" };
+  // An earlier invoice of the company: travel 80.–, labour 95.– per hour.
+  d.invoices = [{ id: "F-2026-0001", company: "home", clientId: "c1", date: "2026-11-01", status: "Émise", lines: [{ description: "Dépannage du 01.11.2026", unitPrice: 80 }, { description: "Main-d’œuvre sur place (08:00–09:00)", unitPrice: 95 }] }];
+  const { project } = D.applyCommand(d, admin, { action: "repair.create", payload: { company: "home", clientId: "c1", address: "Rue du Lac 3, Lausanne", arrival: "09:00", departure: "10:30", work: "Réparation" } }).result;
+  D.applyCommand(d, admin, { action: "project.finish", payload: { id: project.id } });
+  const inv = d.invoices.find((i) => i.project === project.id);
+  assert.deepEqual(inv.lines.slice(0, 2).map((l) => [l.unitPrice, l.quantity]), [[80, 1], [95, 1.5]]);
+  assert.equal(inv.amount, 222.5);
+});

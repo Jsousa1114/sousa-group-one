@@ -5079,6 +5079,7 @@ document.addEventListener("submit", async (e) => {
     if (k === "employee.companies") p.companies = data.getAll("companies");
     if (["quotes", "invoices", "finance.update"].includes(k))
       p.lines = financeLines(f);
+    const afterSave = f.dataset.afterSave;
     const result = await mutate(
       k.includes(".") ? k : "create",
       p,
@@ -5086,6 +5087,10 @@ document.addEventListener("submit", async (e) => {
       "state/command",
       f,
     );
+    if (result && k === "finance.update" && afterSave === "document") {
+      documentModal(p.kind, result.id);
+      toast("Facture enregistrée : vérifiez-la, puis « Émettre ».");
+    }
     if (
       result &&
       ["employees", "employee.update", "employee.assets"].includes(k)
@@ -5245,6 +5250,14 @@ window.addEventListener("online", () => {
 });
 window.SGOChatCore = {
   assetModal,
+  // A draft invoice opened to be completed; once saved, the invoice is shown (to issue it).
+  editInvoice: (id) => {
+    const r = find("invoices", id);
+    if (!r) return notice("Facture introuvable : actualisez la page.");
+    if (r.status !== "Brouillon") return documentModal("invoices", id);
+    financeForm("invoices", r);
+    if ($("entityForm")) $("entityForm").dataset.afterSave = "document";
+  },
   updateBadges,
   badge,
   projectAddBar,
