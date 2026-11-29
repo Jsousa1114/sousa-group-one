@@ -3604,55 +3604,121 @@ function documentModal(k, id) {
     `<img class="document-logo" src="${companyLogoPath(r.company, co)}" alt="${esc(co?.name || "Sousa Group")}" /><div class="document-head">`,
   );
   $("printArea").innerHTML = brandedHtml;
-  const appendix = `<div class="document"><p class="preserve-lines">${esc(r.scope)}</p>${r.exclusions ? `<h4>Non compris / options</h4><p class="preserve-lines">${esc(r.exclusions)}</p>` : ""}<p class="preserve-lines">${esc(r.paymentNote)}</p>${payment.depositPercent ? `<p>Acompte : ${payment.depositPercent} % · Montant : ${money(payment.depositAmount)}</p><p>Acompte restant : ${money(payment.depositRemaining)} · Solde total : ${money(payment.balance)}</p>` : ""}</div>`;
-  modal(
-    r.id,
-    btn("Imprimer / PDF", "finance-pdf", k + ":" + id) +
-      " " +
-      (can(fin) && r.status === "Brouillon"
-        ? btn(
-            "Émettre",
-            k === "quotes" ? "quote.issue" : "invoice.issue",
-            id,
-            "primary",
-          )
-        : "") +
-      " " +
-      (profile.role === "client" && k === "quotes" && r.status === "Émise"
-        ? btn("Accepter le devis", "quote.accept", id, "primary")
-        : "") +
-      (can(fin)
-        ? `<div class="actions spaced">${r.status === "Brouillon" ? btn("Modifier", "finance-edit", k + ":" + id) : ""} ${btn("Dupliquer", "finance-copy", k + ":" + id)} ${k === "quotes" && r.status === "Émise" ? btn("Enregistrer la réponse", "quote-decision", id) : ""} ${k === "quotes" && r.status === "Accepté" && !r.invoiceId ? btn("Convertir en facture", "quote-convert", id, "primary") : ""} ${k === "invoices" && r.status !== "Brouillon" && r.status !== "Payée" ? btn("Enregistrer un paiement", "invoice-payment", id) : ""}</div>`
-        : "") +
-      ` <p>${btn(k === "invoices" && r.status !== "Brouillon" && r.status !== "Payée" ? "Télécharger PDF (avec bulletin QR)" : "Télécharger PDF", "finance-pdf", k + ":" + id)} ${can(fin) && r.status !== "Brouillon" ? btn("Préparer e-mail avec PDF (.eml)", "finance-email", k + ":" + id) : ""}</p>` +
-      // Where the QR slip is: on the issued invoice, not on a quote nor on a draft.
-      (k === "quotes" && can(fin) ? '<p class="muted qr-note">Un devis n’a pas de bulletin QR : ce n’est pas encore une demande de paiement. Une fois accepté, « Convertir en facture » : la facture porte le bulletin QR (d’abord l’acompte, s’il y en a un).</p>' : "") +
-      (k === "invoices" && r.status === "Brouillon" && can(fin) ? '<p class="muted qr-note">Le bulletin QR est ajouté au PDF dès que la facture est émise.</p>' : "") +
-      (r.status === "Brouillon"
-        ? '<p class="notice">Brouillon — non émis</p>'
-        : "") +
-      brandedHtml +
-      materialMarginNote(r) +
-      appendix +
-      (r.project && find("projects", r.project)
-        ? btn("Ouvrir le chantier", "project", r.project)
-        : "") +
-      (r.workSummary
-        ? `<h4>Récapitulatif du chantier</h4><p class="preserve-lines">${esc(r.workSummary)}</p>`
-        : "") +
-      (can(fin) && r.completionSnapshot
-        ? `<h4>Données internes du chantier</h4><p>${r.completionSnapshot.time.length} saisie(s) d’heures · ${r.completionSnapshot.expenses.length} dépense(s) · ${r.completionSnapshot.documents.length} document(s)</p>${table(
-            ["Dépense", "Montant"],
-            r.completionSnapshot.expenses.map((e) => [
-              esc(e.supplier),
-              money(e.amount),
-            ]),
-          )}<p>Les pièces originales et le suivi restent consultables depuis le chantier. Les heures et dépenses ne sont pas ajoutées automatiquement au prix du devis.</p>`
-        : "") +
-      (can(fin)
-        ? `<div class="actions spaced">${k === "quotes" && r.status === "Accepté" ? btn(r.project ? "Ouvrir le chantier" : "Créer le chantier", "quote-project", id, "primary") : ""} ${r.status === "Brouillon" ? btn("Supprimer le brouillon", "finance-delete", k + ":" + id, "danger") : btn(r.archivedAt ? "Restaurer" : "Archiver", "finance-archive", k + ":" + id) + (quoteDeletable(k, r) ? " " + btn("Supprimer le devis", "finance-delete", k + ":" + id, "danger") : "")}</div>`
-        : ""),
-  );
+  modal(r.id, documentView(k, r, { payment, client: c, issuer: co }));
+}
+// The page of a quote or an invoice: a summary (status, client, amount, dates), the actions in
+// order of use, then the document itself, readable on a phone; what is internal comes last.
+function documentView(k, r, { payment, client: c, issuer: co }) {
+  const id = r.id;
+  const quote = k === "quotes";
+  const draft = r.status === "Brouillon";
+  const finance = can(fin);
+  const lines = r.lines || [{ description: r.title, quantity: 1, unitPrice: r.amount, net: r.amount }];
+  const remaining = Math.max(0, Math.round(((Number(r.amount) || 0) - (Number(r.paid) || 0)) * 100) / 100);
+  const payable = !quote && !draft && r.status !== "Payée" && remaining > 0;
+  const btnI = (label, action, target, kind = "secondary", icon = "") =>
+    `<button type="button" class="btn ${kind}" data-action="${esc(action)}" data-id="${esc(target)}">${icon ? uiIcon(icon) : ""}<span>${esc(label)}</span></button>`;
+  const lines2 = (...v) => v.filter((x) => String(x || "").trim()).map((x) => `<span>${esc(x)}</span>`).join("");
+  const addressLines = (a) => [[a?.street, a?.buildingNumber].filter(Boolean).join(" "), [a?.zip, a?.city].filter(Boolean).join(" "), a?.country && a.country !== "CH" ? a.country : ""];
+  const qty = (n) => Number(n || 0).toLocaleString("fr-CH", { maximumFractionDigits: 3 });
+
+  // The main actions, by status.
+  const main = [];
+  if (draft && finance) main.push(btnI("Émettre", quote ? "quote.issue" : "invoice.issue", id, "primary", "send"), btnI("Modifier", "finance-edit", k + ":" + id, "secondary", "edit"));
+  if (profile.role === "client" && quote && r.status === "Émise") main.push(btnI("Accepter le devis", "quote.accept", id, "primary", "check"));
+  if (finance && quote && r.status === "Émise") main.push(btnI("Enregistrer la réponse du client", "quote-decision", id, "primary", "check"));
+  if (finance && quote && r.status === "Accepté" && !r.invoiceId) main.push(btnI("Convertir en facture", "quote-convert", id, "primary", "receipt"));
+  if (finance && quote && r.status === "Accepté") main.push(btnI(r.project ? "Ouvrir le chantier" : "Créer le chantier", "quote-project", id, "secondary", "folder"));
+  if (finance && payable) main.push(btnI("Enregistrer un paiement", "invoice-payment", id, "primary", "check"));
+  const pdfLabel = payable ? "PDF avec bulletin QR" : "Télécharger le PDF";
+  const tools = [
+    btnI(pdfLabel, "finance-pdf", k + ":" + id, main.length ? "secondary" : "primary", "download"),
+    finance && !draft ? btnI("Préparer e-mail avec PDF (.eml)", "finance-email", k + ":" + id, "secondary", "mail") : "",
+    finance ? btnI("Dupliquer", "finance-copy", k + ":" + id, "secondary", "copy") : "",
+  ].filter(Boolean);
+  const more = finance
+    ? [
+        draft ? btnI(quote ? "Supprimer le brouillon" : "Supprimer le brouillon", "finance-delete", k + ":" + id, "danger", "trash") : btnI(r.archivedAt ? "Restaurer" : "Archiver", "finance-archive", k + ":" + id, "secondary", "archive"),
+        quoteDeletable(k, r) ? btnI("Supprimer le devis", "finance-delete", k + ":" + id, "danger", "trash") : "",
+      ].filter(Boolean)
+    : [];
+  const notes = [
+    draft ? (quote ? "Brouillon : pas encore envoyé au client. Vérifiez-le, puis « Émettre »." : "Brouillon : le bulletin QR est ajouté au PDF dès que la facture est émise.") : "",
+    quote && finance && !draft && r.status !== "Accepté" ? "Un devis n’a pas de bulletin QR. Une fois accepté, « Convertir en facture » : la facture porte le bulletin QR (d’abord l’acompte, s’il y en a un)." : "",
+  ].filter(Boolean);
+
+  // The summary.
+  const facts = [
+    ["Date", date(r.date)],
+    [quote ? "Valable jusqu’au" : "Échéance", date(r.valid || r.due)],
+    ...(payment.depositPercent ? [[`Acompte ${payment.depositPercent} %`, money(payment.depositAmount)]] : []),
+    ...(!quote && !draft ? [["Payé", money(r.paid)], ["Reste à payer", money(remaining)]] : []),
+  ];
+  const paidPct = !quote && Number(r.amount) > 0 ? Math.max(0, Math.min(100, Math.round(((Number(r.paid) || 0) / Number(r.amount)) * 100))) : 0;
+  const hero = `<header class="doc-hero">
+      <div class="doc-hero-tags"><span class="doc-kind">${quote ? "Devis" : "Facture"} ${esc(id)}</span>${badge(r.status)}${r.archivedAt ? badge("Archivé") : ""}</div>
+      <h3 class="doc-title">${esc(r.title || (quote ? "Devis" : "Facture"))}</h3>
+      <p class="doc-client">${uiIcon("user")}<span>${esc(c?.name || "—")}</span></p>
+      <div class="doc-figures">
+        <div class="doc-amount"><span>Total TTC</span><b>${money(r.amount)}</b></div>
+        <dl class="doc-facts">${facts.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`).join("")}</dl>
+      </div>
+      ${!quote && !draft ? `<div class="doc-paid" aria-label="Payé à ${paidPct} %"><progress max="100" value="${paidPct}"></progress><small>${paidPct} % payé</small></div>` : ""}
+    </header>`;
+  const actions = `<div class="doc-actions">
+      ${main.length ? `<div class="doc-actions-main">${main.join("")}</div>` : ""}
+      <div class="doc-actions-tools">${tools.join("")}</div>
+      ${more.length ? `<details class="doc-more"><summary>Plus d’actions</summary><div class="doc-actions-tools">${more.join("")}</div></details>` : ""}
+    </div>
+    ${notes.map((n) => `<p class="doc-note">${uiIcon("alert")}<span>${esc(n)}</span></p>`).join("")}`;
+
+  // The document.
+  const party = (label, name, address, extra = []) => `<div class="doc-party"><span class="doc-label">${label}</span><b>${esc(name || "—")}</b>${lines2(...address, ...extra)}</div>`;
+  const lineHtml = lines
+    .map((l) => {
+      const net = l.net ?? Math.round(Number(l.quantity || 0) * Number(l.unitPrice || 0) * 100) / 100;
+      const detail = [`${qty(l.quantity)} ${l.unit || ""} × ${money(l.unitPrice)}`, Number(l.discount) ? `remise ${l.discount} %` : "", `TVA ${l.vatRate || 0} %`].filter(Boolean).join(" · ");
+      return `<li><div class="doc-line-main"><b>${esc(l.description)}</b>${l.details ? `<p class="preserve-lines">${esc(l.details)}</p>` : ""}<small>${esc(detail)}</small></div><b class="doc-line-total">${money(net)}</b></li>`;
+    })
+    .join("");
+  const totals = [
+    ...(Number(r.discountAmount) ? [["Sous-total HT", money(r.subtotal)], ["Remise", "− " + money(r.discountAmount)]] : []),
+    ...(r.net !== undefined ? [["Total HT", money(r.net)]] : []),
+    ...(r.taxGroups || []).map((g) => [`TVA ${g.rate} % sur ${money(g.base)}`, money(g.tax)]),
+  ];
+  const block = (title, text) => (String(text || "").trim() ? `<section class="doc-block"><h4>${esc(title)}</h4><p class="preserve-lines">${esc(text)}</p></section>` : "");
+  const paper = `<article class="doc-paper">
+      <div class="doc-parties">
+        ${party(`<img class="document-logo" src="${companyLogoPath(r.company, co)}" alt="${esc(co?.name || "Sousa Group")}">`, co?.name, addressLines(co?.billing), [co?.billing?.vatNumber])}
+        ${party("Pour", c?.name, addressLines(c), [c?.email])}
+      </div>
+      ${r.site ? `<p class="doc-site"><span class="doc-label">Lieu d’intervention</span>${esc(r.site)}</p>` : ""}
+      ${r.message ? `<p class="doc-message preserve-lines">${esc(r.message)}</p>` : ""}
+      ${block("Objet détaillé des travaux", r.scope)}
+      <h4 class="doc-lines-title">Prestations <span class="muted">${lines.length} ligne${lines.length > 1 ? "s" : ""} · montants hors TVA</span></h4>
+      <ol class="doc-lines">${lineHtml}</ol>
+      <dl class="doc-totals">${totals.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${b}</dd></div>`).join("")}<div class="doc-grand"><dt>Total TTC</dt><dd>${money(r.amount)}</dd></div>${
+        payment.depositPercent ? `<div><dt>Acompte ${payment.depositPercent} %</dt><dd>${money(payment.depositAmount)}</dd></div><div><dt>Acompte restant</dt><dd>${money(payment.depositRemaining)}</dd></div>` : ""
+      }${!quote && Number(r.paid) ? `<div><dt>Déjà payé</dt><dd>− ${money(r.paid)}</dd></div><div class="doc-grand"><dt>Reste à payer</dt><dd>${money(remaining)}</dd></div>` : ""}</dl>
+      ${block("Non compris / options", r.exclusions)}
+      ${block("Conditions", r.terms)}
+      ${block("Consigne de paiement", r.paymentNote)}
+      <p class="doc-iban"><span class="doc-label">Paiement</span>IBAN ${esc(co?.billing?.iban || "non renseigné")}${r.paymentReference ? ` · Référence ${esc(r.paymentReference)}` : ""}</p>
+      ${r.acceptedAt ? `<p class="doc-note ok">${uiIcon("check")}<span>Acceptation enregistrée le ${esc(new Date(r.acceptedAt).toLocaleString("fr-CH"))}.</span></p>` : ""}
+      ${r.invoiceId || r.quoteId ? `<p class="doc-links">${r.invoiceId ? btnI("Facture liée " + r.invoiceId, "invoice", r.invoiceId, "secondary", "receipt") : ""}${r.quoteId ? btnI("Devis d’origine " + r.quoteId, "quote", r.quoteId, "secondary", "file") : ""}</p>` : ""}
+    </article>`;
+
+  // For the team only.
+  const internal = [
+    materialMarginNote(r),
+    r.project && find("projects", r.project) ? `<p>${btnI("Ouvrir le chantier", "project", r.project, "secondary", "folder")}</p>` : "",
+    r.workSummary ? `<section class="doc-block"><h4>Récapitulatif du chantier</h4><p class="preserve-lines">${esc(r.workSummary)}</p></section>` : "",
+    finance && r.completionSnapshot
+      ? `<section class="doc-block"><h4>Données internes du chantier</h4><p>${r.completionSnapshot.time.length} saisie(s) d’heures · ${r.completionSnapshot.expenses.length} dépense(s) · ${r.completionSnapshot.documents.length} document(s)</p>${r.completionSnapshot.expenses.length ? `<ul class="doc-internal-list">${r.completionSnapshot.expenses.map((e) => `<li><span>${esc(e.supplier)}</span><b>${money(e.amount)}</b></li>`).join("")}</ul>` : ""}<p class="muted">Les pièces originales et le suivi restent consultables depuis le chantier.</p></section>`
+      : "",
+  ].filter(Boolean);
+  const inside = profile.role !== "client" && internal.length ? `<details class="doc-internal"><summary>${uiIcon("lock")} Pour vous (pas sur le document)</summary>${internal.join("")}</details>` : "";
+  return `<div class="doc-view" data-doc="${esc(k + ":" + id)}">${hero}${actions}${paper}${inside}</div>`;
 }
 async function loadUsers() {
   try {
