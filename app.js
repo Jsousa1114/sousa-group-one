@@ -3621,7 +3621,10 @@ function documentModal(k, id) {
       (can(fin)
         ? `<div class="actions spaced">${r.status === "Brouillon" ? btn("Modifier", "finance-edit", k + ":" + id) : ""} ${btn("Dupliquer", "finance-copy", k + ":" + id)} ${k === "quotes" && r.status === "Émise" ? btn("Enregistrer la réponse", "quote-decision", id) : ""} ${k === "quotes" && r.status === "Accepté" && !r.invoiceId ? btn("Convertir en facture", "quote-convert", id, "primary") : ""} ${k === "invoices" && r.status !== "Brouillon" && r.status !== "Payée" ? btn("Enregistrer un paiement", "invoice-payment", id) : ""}</div>`
         : "") +
-      ` <p>${btn("Télécharger PDF", "finance-pdf", k + ":" + id)} ${k === "invoices" && r.status !== "Brouillon" && r.status !== "Payée" ? btn("PDF avec QR de paiement", "finance-qr", k + ":" + id) : ""} ${can(fin) && r.status !== "Brouillon" ? btn("Préparer e-mail avec PDF (.eml)", "finance-email", k + ":" + id) : ""}</p>` +
+      ` <p>${btn(k === "invoices" && r.status !== "Brouillon" && r.status !== "Payée" ? "Télécharger PDF (avec bulletin QR)" : "Télécharger PDF", "finance-pdf", k + ":" + id)} ${can(fin) && r.status !== "Brouillon" ? btn("Préparer e-mail avec PDF (.eml)", "finance-email", k + ":" + id) : ""}</p>` +
+      // Where the QR slip is: on the issued invoice, not on a quote nor on a draft.
+      (k === "quotes" && can(fin) ? '<p class="muted qr-note">Un devis n’a pas de bulletin QR : ce n’est pas encore une demande de paiement. Une fois accepté, « Convertir en facture » : la facture porte le bulletin QR (d’abord l’acompte, s’il y en a un).</p>' : "") +
+      (k === "invoices" && r.status === "Brouillon" && can(fin) ? '<p class="muted qr-note">Le bulletin QR est ajouté au PDF dès que la facture est émise.</p>' : "") +
       (r.status === "Brouillon"
         ? '<p class="notice">Brouillon — non émis</p>'
         : "") +
@@ -4653,20 +4656,26 @@ document.addEventListener("click", async (e) => {
           confirm(
             "Inclure le QR bancaire ? Choisissez Annuler pour préparer le PDF sans QR.",
           ));
+      // An invoice's PDF carries its QR slip when it can; otherwise the reason is shown.
+      const autoQR = a === "finance-pdf" && k === "invoices";
       const response = await fetch(
-        `/api/state/finance/${k}/${encodeURIComponent(rid)}.${extension}${includeQR ? "?qr=1" : ""}`,
+        `/api/state/finance/${k}/${encodeURIComponent(rid)}.${extension}${includeQR ? "?qr=1" : autoQR ? "?qr=auto" : ""}`,
         { credentials: "same-origin" },
       );
       if (!response.ok)
         throw new Error(
           (await response.json()).error || "Téléchargement impossible.",
         );
+      const qrProblem = autoQR ? decodeURIComponent(response.headers.get("X-QR-Problem") || "") : "";
       const url = URL.createObjectURL(await response.blob()),
         link = document.createElement("a");
       link.href = url;
       link.download = rid + "." + extension;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
+      if (autoQR)
+        if (qrProblem) notice("PDF téléchargé sans bulletin QR : " + qrProblem);
+        else toast("PDF téléchargé avec son bulletin QR.");
       if (extension === "eml")
         toast(
           "Brouillon téléchargé : ouvrez-le dans votre messagerie pour l’envoyer. Aucun e-mail envoyé par l’application.",
