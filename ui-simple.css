@@ -487,3 +487,14 @@ body:not(.light) .stock-now.is-low > small { color: #f5cf8f; }
 .rp-items .pj-list-main { flex: 1 1 auto; min-width: 0; }
 .rp-items .pj-list-actions { width: auto !important; }
 .rp-items .pj-list-main b { white-space: normal; overflow: visible; text-overflow: clip; }
+
+/* A repair's invoice, made and completed from its report. */
+.rp-invoice { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; }
+.rp-invoice.is-ready { border-color: var(--action); }
+.rp-invoice-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.rp-invoice-title .ui-icon, .rp-invoice .btn .ui-icon { width: 18px; height: 18px; }
+.rp-invoice .muted { margin: 0; }
+.rp-invoice .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.rp-invoice-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.rp-invoice-row > span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (max-width: 640px) { .rp-invoice .btn { width: 100%; } }

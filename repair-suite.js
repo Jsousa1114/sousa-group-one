@@ -132,6 +132,28 @@
     const email = client && C ? C.emails(client)[0]?.address : client?.email;
     const signed = !!r.signedAt;
     const ops = canOpen();
+    const fin = ["admin", "direction", "accounting"].includes(profile().role);
+    // The invoice of the repair: made from the report, then completed and issued from here.
+    const invoices = (out.invoices || []).filter((i) => !i.deletedAt);
+    const done = ["Terminé", "Payé", "Archivé"].includes(p.status);
+    const invoiceBlock =
+      ops || fin
+        ? `<div class="rp-invoice${signed ? " is-ready" : ""}">
+            <span class="rp-invoice-title">${icon("receipt")} Facture</span>
+            ${
+              invoices.length
+                ? invoices
+                    .map(
+                      (i) =>
+                        `<div class="rp-invoice-row"><span><b>${esc(i.id)}</b> ${badge(i.status)}<small class="muted">${esc(new Intl.NumberFormat("fr-CH", { style: "currency", currency: "CHF" }).format(Number(i.amount) || 0))}</small></span>${fin ? `<button type="button" class="btn ${i.status === "Brouillon" ? "primary" : "secondary"}" data-repair-action="invoice-open" data-id="${esc(i.id)}" data-draft="${i.status === "Brouillon" ? "1" : ""}">${i.status === "Brouillon" ? "Compléter les prix" : "Voir la facture"}</button>` : ""}</div>`,
+                    )
+                    .join("")
+                : done && !fin
+                  ? '<p class="muted">Facture préparée : l’administration ou la comptabilité la complète et l’émet.</p>'
+                  : `<p class="muted">${signed ? "Le bon est signé : la facture reprend tout ce qu’il contient (lieu, résident, heures, matériel)." : "La facture reprendra tout le bon : lieu, résident, heures et matériel."}</p><button type="button" class="btn ${signed ? "primary" : "secondary"}" data-repair-action="invoice-make">${icon("receipt")} Faire la facture</button>`
+            }
+          </div>`
+        : "";
     const status = signed
       ? `${badge("Signé")}<span>par <b>${esc(r.signerName)}</b> le ${esc(when(r.signedAt))}</span>`
       : `${badge("À faire signer")}<span>${r.work ? "Le bon est prêt : faites signer le résident." : "Décrivez le travail effectué, puis faites signer le résident."}</span>`;
@@ -149,6 +171,7 @@
     return `<div class="rp-panel" data-repair-project="${esc(p.id)}">
       <p class="rp-status${signed ? " is-signed" : ""}">${status}</p>
       ${signed ? docs : ""}
+      ${signed ? invoiceBlock : ""}
       <div class="pj-infos">
         ${info("Donneur d’ordre", "building", `<b>${esc(client?.name || "—")}</b>${client?.status === "Prospect" ? badge("Pas encore client") : ""}${r.requesterContact ? `<small>${esc(r.requesterContact)}</small>` : ""}${phone ? `<a href="tel:${esc(tel(phone))}">${esc(phone)}</a>` : ""}${email ? `<a href="mailto:${esc(email)}">${esc(email)}</a>` : ""}${r.requesterReference ? `<small class="muted">Référence : ${esc(r.requesterReference)}</small>` : ""}`)}
         ${info("Lieu", "pin", `<b>${esc(p.address || "—")}</b>${r.unit ? `<small>${esc(r.unit)}</small>` : ""}`)}
@@ -180,7 +203,7 @@
         </div>
       </form>
       ${signed ? "" : docs}
-      ${ops && signed && !["Terminé", "Payé", "Archivé"].includes(p.status) ? `<p class="rp-next">${icon("receipt")}<span>Prochaine étape : « Terminer et facturer » prépare la facture (lignes du dépannage et des heures, à compléter avec vos prix).</span></p>` : ""}
+      ${signed ? "" : invoiceBlock}
     </div>`;
   }
   function reportPayload(form) {
@@ -330,6 +353,27 @@
     core().toast(`Bon envoyé à ${out.to}.`);
   }
 
+  // ---- The invoice, from the report ----
+  async function makeInvoice(button, id) {
+    const p = live(state().projects).find((x) => String(x.id) === String(id));
+    if (!p) return;
+    const signed = !!p.repair?.signedAt;
+    if (!confirm(signed ? "Terminer le dépannage et faire sa facture ?" : "Le bon n’est pas encore signé. Terminer le dépannage et faire la facture quand même ?")) return;
+    button.disabled = true;
+    // What was typed in the report is kept first.
+    const report = document.getElementById("repairReport");
+    if (report) await saveReport(report);
+    const done = await core().command("project.finish", { id });
+    const invoiceId = done?.invoiceIds?.[0];
+    if (invoiceId && ["admin", "direction", "accounting"].includes(profile().role)) {
+      core().editInvoice?.(invoiceId);
+      core().toast("Facture préparée : vérifiez les prix, puis enregistrez.");
+    } else {
+      await openSheet(id);
+      core().toast("Facture préparée : l’administration ou la comptabilité la complète et l’émet.");
+    }
+  }
+
   // ---- Events ----
   document.addEventListener("click", async (event) => {
     const b = event.target.closest("[data-repair-action]");
@@ -355,6 +399,11 @@
         core().closeModal(true);
         await openSheet(b.dataset.project);
       } else if (action === "mail") mailForm(b.closest("[data-repair-project]")?.dataset.repairProject);
+      else if (action === "invoice-make") await makeInvoice(b, b.closest("[data-repair-project]")?.dataset.repairProject);
+      else if (action === "invoice-open") {
+        if (b.dataset.draft) core().editInvoice?.(b.dataset.id);
+        else core().documentModal("invoices", b.dataset.id);
+      }
     } catch (error) {
       b.disabled = false;
       showError(form || document.getElementById("repairReport"), error);

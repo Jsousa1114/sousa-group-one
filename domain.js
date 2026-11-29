@@ -797,10 +797,18 @@ function repairInvoiceDraft(project, d = null) {
   const r = project.repair || {};
   // VAT when the company has a VAT number, else none (the lines can be changed in the draft).
   const vatRate = d && (d.companies || []).find((c) => same(c.id, project.company))?.billing?.vatNumber ? 8.1 : 0;
+  // The price used last time for the same kind of line (the company's latest invoices and quotes).
+  const lastPrice = (prefix) => {
+    const docs = [...(d?.invoices || []), ...(d?.quotes || [])]
+      .filter((x) => !x.deletedAt && x.company === project.company)
+      .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+    for (const doc of docs) for (const l of doc.lines || []) if (String(l.description || "").startsWith(prefix) && Number(l.unitPrice) > 0) return Number(l.unitPrice);
+    return 0;
+  };
   const day = r.date ? r.date.split("-").reverse().join(".") : "";
   const minutes = r.arrival && r.departure ? Number(r.departure.slice(0, 2)) * 60 + Number(r.departure.slice(3)) - (Number(r.arrival.slice(0, 2)) * 60 + Number(r.arrival.slice(3))) : 0;
-  const lines = [{ description: `Dépannage${day ? " du " + day : ""}${r.work ? " — " + r.work.split("\n")[0].slice(0, 160) : ""}`, quantity: 1, unitPrice: 0, vatRate }];
-  if (minutes > 0) lines.push({ description: `Main-d’œuvre sur place (${r.arrival}–${r.departure})`, quantity: Math.round((minutes / 60) * 100) / 100, unit: "h", unitPrice: 0, vatRate });
+  const lines = [{ description: `Dépannage${day ? " du " + day : ""}${r.work ? " — " + r.work.split("\n")[0].slice(0, 160) : ""}`, quantity: 1, unitPrice: lastPrice("Dépannage"), vatRate }];
+  if (minutes > 0) lines.push({ description: `Main-d’œuvre sur place (${r.arrival}–${r.departure})`, quantity: Math.round((minutes / 60) * 100) / 100, unit: "h", unitPrice: lastPrice("Main-d’œuvre"), vatRate });
   // The material used: from the stock at its sale price, bought at its purchase price (the
   // markup can then be applied in the draft); the purchase price is kept for the team.
   for (const it of r.items || []) {
