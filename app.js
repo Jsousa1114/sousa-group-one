@@ -1090,7 +1090,9 @@ function clientDocStatus(k, r) {
 function clientTodoItems() {
   const items = [];
   for (const q of visible("quotes").filter((q) => clientDocStatus("quotes", q) === "À accepter"))
-    items.push({ action: "quote", id: q.id, icon: "quotes", tone: "warn", title: "Devis à accepter", text: q.title || q.id, side: money(q.amount), detail: q.valid ? "Valable jusqu’au " + date(q.valid) : "" });
+    items.push({ action: "quote", id: q.id, icon: "quotes", tone: "warn", title: "Devis à accepter", text: q.title || q.id, side: money(q.amount), detail: [q.valid ? "Valable jusqu’au " + date(q.valid) : "", quoteDepositDue(q) > 0 ? "acompte " + money(quoteDepositDue(q)) : ""].filter(Boolean).join(" · ") });
+  for (const q of visible("quotes").filter((q) => q.status === "Accepté" && quoteDepositDue(q) > 0))
+    items.push({ action: "quote", id: q.id, icon: "invoices", tone: "info", title: "Acompte à payer", text: q.title || q.id, side: money(quoteDepositDue(q)), detail: "bulletin QR dans le PDF du devis" });
   for (const i of visible("invoices").filter((i) => i.status !== "Brouillon" && ["À payer", "En retard", "Partiellement payée"].includes(clientDocStatus("invoices", i)))) {
     const late = clientDocStatus("invoices", i) === "En retard";
     items.push({ action: "invoice", id: i.id, icon: "invoices", tone: late ? "danger" : "info", title: late ? "Facture en retard" : "Facture à payer", text: i.title || i.id, side: money(clientRemaining(i)), detail: i.due ? (late ? "Échue le " : "À payer d’ici le ") + date(i.due) : "" });
@@ -3758,6 +3760,11 @@ function documentModal(k, id) {
 }
 // The page of a quote or an invoice: a summary (status, client, amount, dates), the actions in
 // order of use, then the document itself, readable on a phone; what is internal comes last.
+// The deposit a quote still asks for (its QR slip): mirrors D.quoteDepositDue on the server.
+function quoteDepositDue(q) {
+  if (!q || !(Number(q.depositPercent) > 0) || !["Émise", "Accepté"].includes(q.status) || q.invoiceId) return 0;
+  return SousaFinance.paymentSummary({ amount: Number(q.amount) || 0, depositPercent: q.depositPercent, paid: Number(q.depositPaid) || 0 }).depositRemaining;
+}
 function documentView(k, r, { payment, client: c, issuer: co }) {
   const id = r.id;
   const quote = k === "quotes";
@@ -3765,7 +3772,10 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
   const finance = can(fin);
   const lines = r.lines || [{ description: r.title, quantity: 1, unitPrice: r.amount, net: r.amount }];
   const remaining = Math.max(0, Math.round(((Number(r.amount) || 0) - (Number(r.paid) || 0)) * 100) / 100);
-  const payable = !quote && !draft && r.status !== "Payée" && remaining > 0;
+  const depositDue = quote ? quoteDepositDue(r) : 0;
+  const payable = (!quote && !draft && r.status !== "Payée" && remaining > 0) || depositDue > 0;
+  // An issued (or refused) quote can be put back to draft to change it.
+  const reopenable = quote && finance && ["Émise", "Refusé"].includes(r.status) && !r.invoiceId && !(Number(r.depositPaid) > 0);
   const btnI = (label, action, target, kind = "secondary", icon = "") =>
     `<button type="button" class="btn ${kind}" data-action="${esc(action)}" data-id="${esc(target)}">${icon ? uiIcon(icon) : ""}<span>${esc(label)}</span></button>`;
   const lines2 = (...v) => v.filter((x) => String(x || "").trim()).map((x) => `<span>${esc(x)}</span>`).join("");
@@ -3777,10 +3787,12 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
   if (draft && finance) main.push(btnI("Émettre", quote ? "quote.issue" : "invoice.issue", id, "primary", "send"), btnI("Modifier", "finance-edit", k + ":" + id, "secondary", "edit"));
   if (profile.role === "client" && quote && r.status === "Émise") main.push(btnI("Accepter le devis", "quote.accept", id, "primary", "check"));
   if (finance && quote && r.status === "Émise") main.push(btnI("Enregistrer la réponse du client", "quote-decision", id, "primary", "check"));
+  if (finance && depositDue > 0) main.push(btnI("Enregistrer l’acompte reçu", "quote-deposit", id, r.status === "Accepté" ? "primary" : "secondary", "check"));
+  if (reopenable) main.push(btnI("Modifier le devis", "quote-reopen", id, "secondary", "edit"));
   if (finance && quote && r.status === "Accepté" && !r.invoiceId) main.push(btnI("Convertir en facture", "quote-convert", id, "primary", "receipt"));
   if (finance && quote && r.status === "Accepté") main.push(btnI(r.project ? "Ouvrir le chantier" : "Créer le chantier", "quote-project", id, "secondary", "folder"));
-  if (finance && payable) main.push(btnI("Enregistrer un paiement", "invoice-payment", id, "primary", "check"));
-  const pdfLabel = payable ? "PDF avec bulletin QR" : "Télécharger le PDF";
+  if (finance && payable && !quote) main.push(btnI("Enregistrer un paiement", "invoice-payment", id, "primary", "check"));
+  const pdfLabel = depositDue > 0 ? "PDF avec bulletin QR de l’acompte" : payable ? "PDF avec bulletin QR" : "Télécharger le PDF";
   const tools = [
     btnI(pdfLabel, "finance-pdf", k + ":" + id, main.length ? "secondary" : "primary", "download"),
     finance && !draft ? btnI("Préparer e-mail avec PDF (.eml)", "finance-email", k + ":" + id, "secondary", "mail") : "",
@@ -3794,7 +3806,10 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
     : [];
   const notes = [
     draft ? (quote ? "Brouillon : pas encore envoyé au client. Vérifiez-le, puis « Émettre »." : "Brouillon : le bulletin QR est ajouté au PDF dès que la facture est émise.") : "",
-    quote && finance && !draft && r.status !== "Accepté" ? "Un devis n’a pas de bulletin QR. Une fois accepté, « Convertir en facture » : la facture porte le bulletin QR (d’abord l’acompte, s’il y en a un)." : "",
+    quote && draft && Number(r.version) > 1 ? `Version ${r.version} : après vos modifications, « Émettre » puis renvoyez-le au client.` : "",
+    quote && finance && depositDue > 0 ? `Le PDF du devis porte un bulletin QR pour l’acompte de ${money(depositDue)}. Le solde sera demandé par la facture.` : "",
+    quote && finance && !draft && !(Number(r.depositPercent) > 0) && r.status === "Émise" ? "Ce devis ne demande pas d’acompte : pas de bulletin QR. Une fois accepté, « Convertir en facture » : la facture porte le bulletin QR." : "",
+    !quote && draft && r.quoteId && (find("quotes", r.quoteId)?.depositPaid || 0) > 0 ? `Acompte de ${money(find("quotes", r.quoteId).depositPaid)} reçu sur le devis : il sera déduit à l’émission de la facture.` : "",
   ].filter(Boolean);
 
   // The summary.
@@ -3802,11 +3817,12 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
     ["Date", date(r.date)],
     [quote ? "Valable jusqu’au" : "Échéance", date(r.valid || r.due)],
     ...(payment.depositPercent ? [[`Acompte ${payment.depositPercent} %`, money(payment.depositAmount)]] : []),
+    ...(quote && Number(r.depositPaid) > 0 ? [["Acompte reçu", money(r.depositPaid)]] : []),
     ...(!quote && !draft ? [["Payé", money(r.paid)], ["Reste à payer", money(remaining)]] : []),
   ];
   const paidPct = !quote && Number(r.amount) > 0 ? Math.max(0, Math.min(100, Math.round(((Number(r.paid) || 0) / Number(r.amount)) * 100))) : 0;
   const hero = `<header class="doc-hero">
-      <div class="doc-hero-tags"><span class="doc-kind">${quote ? "Devis" : "Facture"} ${esc(id)}</span>${badge(r.status)}${r.archivedAt ? badge("Archivé") : ""}</div>
+      <div class="doc-hero-tags"><span class="doc-kind">${quote ? "Devis" : "Facture"} ${esc(id)}</span>${Number(r.version) > 1 ? `<span class="doc-version">version ${esc(r.version)}</span>` : ""}${badge(r.status)}${r.archivedAt ? badge("Archivé") : ""}</div>
       <h3 class="doc-title">${esc(r.title || (quote ? "Devis" : "Facture"))}</h3>
       <p class="doc-client">${uiIcon("user")}<span>${esc(c?.name || "—")}</span></p>
       <div class="doc-figures">
@@ -4933,6 +4949,31 @@ document.addEventListener("click", async (e) => {
     else if (a === "summary-clear") {
       if ($("f_workSummary")) $("f_workSummary").value = "";
       if ($("summaryHint")) $("summaryHint").textContent = "Le récapitulatif sera retiré de la facture quand vous cliquerez sur « Enregistrer ».";
+    } else if (a === "quote-reopen") {
+      const q = find("quotes", id);
+      if (!q) return notice("Devis introuvable : actualisez la page.");
+      if (!confirm(`Le devis ${q.id} a déjà été émis. Le remettre en brouillon pour le modifier ?\n\nIl gardera son numéro (version ${(Number(q.version) || 1) + 1}). Après vos modifications, « Émettre » puis renvoyez-le au client.`)) return;
+      await command("quote.reopen", { id });
+      const updated = find("quotes", id);
+      if (updated?.status === "Brouillon") {
+        financeForm("quotes", updated);
+        if ($("entityForm")) $("entityForm").dataset.afterSave = "document";
+        toast("Devis remis en brouillon : modifiez-le puis enregistrez.");
+      }
+    } else if (a === "quote-deposit") {
+      const q = find("quotes", id);
+      if (!q) return notice("Devis introuvable : actualisez la page.");
+      formShell(
+        [
+          ["amount", "Montant reçu (CHF)", "number", quoteDepositDue(q).toFixed(2)],
+          ["date", "Date du paiement", "date", today()],
+          ["method", "Mode de paiement", "text", "Virement"],
+        ],
+        "quote.deposit",
+        `<input type="hidden" name="id" value="${esc(q.id)}"><p class="muted">Acompte demandé : ${money(SousaFinance.paymentSummary({ amount: q.amount, depositPercent: q.depositPercent }).depositAmount)}. Il sera reporté comme premier paiement sur la facture du devis.</p>`,
+        "Acompte reçu · " + q.id,
+      );
+      if ($("entityForm")) $("entityForm").dataset.afterSave = "document";
     } else if (a === "finance-edit") {
       const [k, rid] = id.split(":");
       financeForm(k, find(k, rid));
@@ -4992,7 +5033,7 @@ document.addEventListener("click", async (e) => {
             "Inclure le QR bancaire ? Choisissez Annuler pour préparer le PDF sans QR.",
           ));
       // An invoice's PDF carries its QR slip when it can; otherwise the reason is shown.
-      const autoQR = a === "finance-pdf" && k === "invoices";
+      const autoQR = a === "finance-pdf" && (k === "invoices" || Number(find("quotes", rid)?.depositPercent) > 0);
       const response = await fetch(
         `/api/state/finance/${k}/${encodeURIComponent(rid)}.${extension}${includeQR ? "?qr=1" : autoQR ? "?qr=auto" : ""}`,
         { credentials: "same-origin" },
@@ -5430,7 +5471,11 @@ document.addEventListener("submit", async (e) => {
     );
     if (result && k === "finance.update" && afterSave === "document") {
       documentModal(p.kind, result.id);
-      toast("Facture enregistrée : vérifiez-la, puis « Émettre ».");
+      toast(p.kind === "quotes" ? "Devis enregistré : vérifiez-le, puis « Émettre »." : "Facture enregistrée : vérifiez-la, puis « Émettre ».");
+    }
+    if (result && k === "quote.deposit" && afterSave === "document") {
+      documentModal("quotes", result.id);
+      toast("Acompte enregistré.");
     }
     if (
       result &&
@@ -5620,6 +5665,7 @@ window.SGOChatCore = {
   hasDirectCall: () => !!(activeCall || incomingCall),
   documentModal,
   clientContactCard,
+  quoteDepositDue,
   authFetch: (path, options = {}) =>
     fetch(path, {
       ...options,

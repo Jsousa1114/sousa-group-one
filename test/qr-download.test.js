@@ -59,7 +59,8 @@ test("a draft, a quote or a company without address: the PDF comes without the s
   assert.match(draft.problem, /une fois la facture émise/);
   const quote = await get(`state/finance/quotes/${ids.quote}.pdf?qr=auto`);
   assert.equal(quote.status, 200);
-  assert.match(quote.problem, /Un devis n’a pas de bulletin QR/);
+  // A quote in draft: its deposit slip (if it asks for one) comes once it is issued.
+  assert.match(quote.problem, /une fois le devis émis/);
   // The company's address removed: the issued invoice still downloads, the reason is given.
   const row = (await db.query("SELECT data FROM app_state WHERE id=1")).rows[0].data;
   const data = typeof row === "string" ? JSON.parse(row) : row;

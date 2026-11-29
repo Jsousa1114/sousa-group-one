@@ -55,9 +55,25 @@ function scope(data, user, accounts) {
   return {
     companies: owners.map((c) => ({ id: c.id, name: c.name })),
     // With the QR reference its slip carries (made from the number for a QR-IBAN).
-    invoices: view.invoices
-      .filter((i) => !companies.length || companies.includes(i.company))
-      .map((i) => ({ ...i, paymentReference: D.paymentReferenceFor(i, D.issuerFor(view, i)) || i.paymentReference || "" })),
+    invoices: [
+      ...view.invoices
+        .filter((i) => !companies.length || companies.includes(i.company))
+        .map((i) => ({ ...i, paymentReference: D.paymentReferenceFor(i, D.issuerFor(view, i)) || i.paymentReference || "" })),
+      // The deposit a quote asks for (its QR slip) is matched like an invoice of that amount.
+      ...view.quotes
+        .filter((q) => (!companies.length || companies.includes(q.company)) && !q.deletedAt && D.quoteDepositDue(q) > 0)
+        .map((q) => ({
+          id: q.id,
+          quote: true,
+          clientId: q.clientId,
+          company: q.company,
+          customer: q.customer,
+          status: "Émise",
+          amount: Math.round(((Number(q.depositPaid) || 0) + D.quoteDepositDue(q)) * 100) / 100,
+          paid: Number(q.depositPaid) || 0,
+          paymentReference: D.quoteReferenceFor(q, D.issuerFor(view, q)),
+        })),
+    ],
     clients: view.clients,
   };
 }
@@ -122,6 +138,29 @@ function routes(db) {
             continue;
           }
           await client.query("SAVEPOINT pay");
+          // The deposit of a quote: recorded on the quote (carried to its invoice when issued).
+          if (sc.invoices.find((i) => i.id === invoiceId)?.quote) {
+            const q = row.data.quotes.find((x) => x.id === invoiceId);
+            const before = { depositPayments: q.depositPayments, depositPaid: q.depositPaid };
+            try {
+              D.applyCommand(row.data, user, { action: "quote.deposit", payload: { id: q.id, amount: credit.amount, date: credit.date || now.slice(0, 10), method: "Virement bancaire (relevé)" } }, now);
+              const entry = q.depositPayments.at(-1);
+              entry.bankKey = credit.key;
+              if (credit.debtor) entry.payer = credit.debtor;
+              await client.query(
+                "INSERT INTO bank_transactions(key,account,booked_on,amount,debtor,invoice_id,payment_id,imported_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+                [credit.key, credit.account, credit.date || null, credit.amount, credit.debtor, q.id, entry.id, req.user.id],
+              );
+              await client.query("RELEASE SAVEPOINT pay");
+              created.push({ key: credit.key, invoice: q.id, payment: entry.id, amount: credit.amount });
+            } catch (e) {
+              await client.query("ROLLBACK TO SAVEPOINT pay");
+              Object.assign(q, before);
+              if (!e.expose) throw e;
+              skipped.push({ key: credit.key, reason: e.message });
+            }
+            continue;
+          }
           const invoice = row.data.invoices.find((i) => i.id === invoiceId);
           const before = invoice ? { paid: invoice.paid, status: invoice.status } : null,
             count = row.data.payments.length;
@@ -163,7 +202,7 @@ function routes(db) {
             JSON.stringify(persistedState(row.data)),
             user.email,
           ]);
-          await syncEntityMirror(client, row.data, ["payments", "invoices"]);
+          await syncEntityMirror(client, row.data, ["payments", "invoices", "quotes"]);
           await client.query("INSERT INTO audit_logs(user_email,action,metadata) VALUES($1,$2,$3)", [
             user.email,
             "Import du relevé bancaire",
