@@ -785,6 +785,16 @@ function paymentReferenceFor(invoice, issuer) {
   if (entered && !(invoice.paymentReferenceAuto && !qrIban)) return entered;
   return qrIban ? qrReferenceFor(invoice.id) : "";
 }
+// The deposit a quote asks for before the work (its QR slip): an issued or accepted quote with a
+// deposit percentage, not invoiced yet, less what was already received.
+function quoteDepositDue(q) {
+  if (!q || !(Number(q.depositPercent) > 0) || !["Émise", "Accepté"].includes(q.status) || q.invoiceId) return 0;
+  return Finance.paymentSummary({ amount: Number(q.amount) || 0, depositPercent: q.depositPercent, paid: Number(q.depositPaid) || 0 }).depositRemaining;
+}
+// A quote's QR reference (QR-IBAN only): from its number, after a 9 so it never equals an invoice's.
+function quoteReferenceFor(q, issuer) {
+  return isQrIban(issuer?.billing?.iban) ? qrReferenceFor("9" + String(q?.id ?? "").replace(/\D/g, "")) : "";
+}
 // The issuer of a document as its PDF shows it: the details kept when it was issued, completed by
 // today's settings where they were missing (an IBAN entered or corrected after the issue).
 function issuerFor(state, doc) {
@@ -1839,6 +1849,40 @@ function applyCommand(
       quoteProject(d, q, now);
     }
     result = q;
+  } else if (action === "quote.reopen") {
+    // An issued quote put back to draft to change it; it is issued (and sent) again afterwards.
+    const q = ref(d, "quotes", p.id);
+    if (!privileged(u, FIN) || !canFinance(d, u, q)) fail("Accès refusé.", 403);
+    if (q.status === "Accepté")
+      fail("Ce devis est accepté : il ne peut plus être modifié. Faites-en une copie (« Dupliquer ») pour un nouveau devis.");
+    if (!["Émise", "Refusé"].includes(q.status)) fail("Seul un devis émis ou refusé peut être remis en brouillon.");
+    if (q.invoiceId) fail("Ce devis a déjà une facture.");
+    if (Number(q.depositPaid) > 0)
+      fail("Un acompte a déjà été reçu sur ce devis : il ne peut plus être modifié. Faites-en une copie (« Dupliquer ») pour un nouveau devis.");
+    q.history = [...(q.history || []), { at: now, by: u.id, action: "Remis en brouillon", from: q.status }];
+    q.status = "Brouillon";
+    q.version = (Number(q.version) || 1) + 1;
+    q.reopenedAt = now;
+    q.reopenedBy = u.id;
+    // Issued again later with the details of that day.
+    for (const key of ["issuedAt", "issuer", "customer", "decisionNote", "decidedAt", "decidedBy"]) delete q[key];
+    result = q;
+  } else if (action === "quote.deposit") {
+    // The deposit paid by the client on the quote (its QR slip); carried to the invoice when issued.
+    const q = ref(d, "quotes", p.id);
+    if (!privileged(u, FIN) || !canFinance(d, u, q)) fail("Accès refusé.", 403);
+    if (!(Number(q.depositPercent) > 0)) fail("Ce devis ne demande pas d’acompte.");
+    if (!["Émise", "Accepté"].includes(q.status) || q.invoiceId)
+      fail("L’acompte se note sur un devis émis ou accepté, pas encore facturé.");
+    const amount = cents(p.amount);
+    const total = Math.round((Number(q.depositPaid) || 0) * 100) + amount;
+    if (total > Math.round((Number(q.amount) || 0) * 100)) fail("L’acompte dépasse le montant du devis.");
+    q.depositPayments = [
+      ...(q.depositPayments || []),
+      { id: randomUUID(), amount: fromCents(amount), date: iso(p.date), method: text(p.method || "Virement", "Mode de paiement", 80), createdAt: now, createdBy: u.id },
+    ];
+    q.depositPaid = fromCents(total);
+    result = q;
   } else if (action === "invoice.issue" || action === "quote.issue") {
     const k = action.startsWith("invoice") ? "invoices" : "quotes",
       r = ref(d, k, p.id);
@@ -1856,6 +1900,13 @@ function applyCommand(
     if (k === "invoices" && !r.paymentReference && isQrIban(r.issuer?.billing?.iban)) {
       r.paymentReference = qrReferenceFor(r.id);
       r.paymentReferenceAuto = true;
+    }
+    // The deposit received on the quote becomes the invoice's first payment(s).
+    if (k === "invoices" && r.quoteId && !r.depositCarried) {
+      const q = d.quotes.find((x) => same(x.id, r.quoteId));
+      for (const dp of q?.depositPayments || [])
+        applyCommand(d, u, { action: "create", collection: "payments", payload: { invoice: r.id, amount: dp.amount, date: dp.date, method: `${dp.method} — acompte reçu sur le devis ${q.id}` } }, now);
+      r.depositCarried = true;
     }
     // A first invoice makes a prospect (a régie met through a repair) a client.
     if (k === "invoices") {
@@ -2170,6 +2221,8 @@ module.exports = {
   normalize,
   viewState,
   canContact,
+  quoteDepositDue,
+  quoteReferenceFor,
   companyBilling,
   clientContactIds,
   canDocument,

@@ -730,3 +730,4 @@ body:not(.light) .co-missing { background: rgba(245, 158, 11, .12); color: #f6c3
   .co-facts div { grid-template-columns: 1fr; gap: 0; }
   .co-form-grid, .co-address { grid-template-columns: 1fr; }
 }
+.doc-version { padding: 2px 8px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); color: var(--muted); font-size: .78rem; font-weight: 600; }

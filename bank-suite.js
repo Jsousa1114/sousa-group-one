@@ -17,15 +17,22 @@
   }
   function openInvoices() {
     const st = core().getState();
-    return (st.invoices || []).filter(
-      (i) => !i.deletedAt && !i.archivedAt && !["Brouillon", "Payée", "Annulée"].includes(i.status) && Number(i.amount) - Number(i.paid || 0) > 0.004,
-    );
+    const due = core().quoteDepositDue || (() => 0);
+    return [
+      ...(st.invoices || []).filter(
+        (i) => !i.deletedAt && !i.archivedAt && !["Brouillon", "Payée", "Annulée"].includes(i.status) && Number(i.amount) - Number(i.paid || 0) > 0.004,
+      ),
+      // A quote's deposit (paid with the QR slip of the quote).
+      ...(st.quotes || [])
+        .filter((q) => !q.deletedAt && due(q) > 0)
+        .map((q) => ({ id: q.id, quote: true, clientId: q.clientId, amount: (Number(q.depositPaid) || 0) + due(q), paid: Number(q.depositPaid) || 0 })),
+    ];
   }
   const clientName = (id) => (core().getState().clients || []).find((c) => String(c.id) === String(id))?.name || "";
   function invoiceSelect(l) {
     const list = openInvoices();
     const first = [...new Set([l.invoice, ...(l.suggestions || [])].filter(Boolean))];
-    const label = (i) => `${i.id} · ${clientName(i.clientId)} · reste ${money(Number(i.amount) - Number(i.paid || 0))}`;
+    const label = (i) => `${i.quote ? "Acompte du devis " : ""}${i.id} · ${clientName(i.clientId)} · reste ${money(Number(i.amount) - Number(i.paid || 0))}`;
     const known = (id) => list.find((i) => i.id === id);
     return `<select class="bank-invoice" data-key="${esc(l.key)}" aria-label="Facture payée par ce virement"><option value="">— Ne pas enregistrer —</option>${first
       .filter(known)

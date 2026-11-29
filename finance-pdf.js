@@ -104,10 +104,20 @@ const QR_ERROR_MESSAGES = {
 function qrErrorMessage(e) {
   return QR_ERROR_MESSAGES[e?.code] || "QR non généré : " + (e?.message || "données invalides.");
 }
-function qrData(r, issuer, customer) {
+function qrData(r, issuer, customer, kind = "invoices") {
   const billing = issuer.billing || {};
-  if (r.status === "Brouillon") D.fail("Le bulletin QR est ajouté une fois la facture émise.");
-  if (!r.due || r.amount <= (r.paid || 0)) D.fail("Cette facture est entièrement payée : plus de bulletin QR à payer.");
+  const quote = kind === "quotes";
+  if (quote) {
+    // A quote's slip asks for its deposit only (the rest comes with the invoice).
+    if (r.status === "Brouillon") D.fail("Le bulletin QR de l’acompte est ajouté une fois le devis émis.");
+    if (!(Number(r.depositPercent) > 0)) D.fail("Ce devis ne demande pas d’acompte : pas de bulletin QR. La facture portera le bulletin QR.");
+    if (r.invoiceId) D.fail("Ce devis est facturé : le bulletin QR est sur la facture.");
+    if (!["Émise", "Accepté"].includes(r.status)) D.fail("Ce devis n’est plus valable : pas de bulletin QR.");
+    if (!(D.quoteDepositDue(r) > 0)) D.fail("L’acompte de ce devis est déjà reçu.");
+  } else {
+    if (r.status === "Brouillon") D.fail("Le bulletin QR est ajouté une fois la facture émise.");
+    if (!r.due || r.amount <= (r.paid || 0)) D.fail("Cette facture est entièrement payée : plus de bulletin QR à payer.");
+  }
   // The company's address is required on the slip; the client's is not (the box is left empty
   // for the payer to fill in when the client's address is incomplete).
   const missing = [["street", "la rue"], ["zip", "le code postal"], ["city", "la ville"]].filter(([k]) => !String(billing[k] || "").trim()).map(([, label]) => label);
@@ -126,12 +136,14 @@ function qrData(r, issuer, customer) {
   const debtorKnown = customer && [customer.name, customer.street, customer.zip, customer.city].every((v) => String(v || "").trim());
   return {
     currency: "CHF",
-    amount: require("./finance").paymentSummary(r).requested,
+    amount: quote ? D.quoteDepositDue(r) : require("./finance").paymentSummary(r).requested,
     creditor: { ...address(billing, issuer.name), account: D.cleanIban(billing.iban) },
     ...(debtorKnown ? { debtor: address(customer, customer.name) } : {}),
-    message: r.id,
-    // The reference entered, or the one a QR-IBAN requires (made from the invoice number).
-    ...(D.paymentReferenceFor(r, issuer) ? { reference: D.paymentReferenceFor(r, issuer) } : {}),
+    message: quote ? `Acompte ${Number(r.depositPercent)} % - Devis ${r.id}`.slice(0, 140) : r.id,
+    // The reference entered, or the one a QR-IBAN requires (made from the document's number).
+    ...(quote
+      ? D.quoteReferenceFor(r, issuer) ? { reference: D.quoteReferenceFor(r, issuer) } : {}
+      : D.paymentReferenceFor(r, issuer) ? { reference: D.paymentReferenceFor(r, issuer) } : {}),
   };
 }
 async function renderPDF(r, kind, issuer, customer, includeQR = false) {
@@ -201,9 +213,9 @@ async function renderPDF(r, kind, issuer, customer, includeQR = false) {
   const payment = require("./finance").paymentSummary(r);
   let qr;
   if (includeQR) {
-    if (quote) D.fail("Le QR est réservé aux factures.");
+    const data = qrData(r, issuer, customer, kind);
     try {
-      qr = new SwissQRBill(qrData(r, issuer, customer), {
+      qr = new SwissQRBill(data, {
         fontName: "Liberation Sans",
         language: (r.language || "fr").toUpperCase(),
       });
@@ -378,7 +390,7 @@ async function renderPDF(r, kind, issuer, customer, includeQR = false) {
     valign: "center",
   });
   draw(t[quote ? 0 : 1], 300, 35, 255, 25, true, "right", "#FFFFFF");
-  draw(r.id, 280, 70, 275, 10, false, "right", "#CFD8DE");
+  draw(Number(r.version) > 1 ? `${r.id} · version ${r.version}` : r.id, 280, 70, 275, 10, false, "right", "#CFD8DE");
   if (r.status === "Brouillon")
     draw(t[2], 270, 93, 285, 8, true, "right", "#F2CC80");
   const billing = issuer.billing || {};
@@ -571,7 +583,7 @@ async function renderPDF(r, kind, issuer, customer, includeQR = false) {
     y += 12;
     paragraph("IBAN : " + billing.iban, { size: 9 });
   }
-  const shownReference = kind === "invoices" ? D.paymentReferenceFor(r, issuer) : r.paymentReference;
+  const shownReference = kind === "invoices" ? D.paymentReferenceFor(r, issuer) : qr ? D.quoteReferenceFor(r, issuer) : r.paymentReference;
   if (shownReference) paragraph("Reference : " + shownReference, { size: 9 });
   if (quote && r.signature !== false) {
     ensure(65);

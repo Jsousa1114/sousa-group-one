@@ -314,7 +314,7 @@ async function processEmailAutomations(db, now = new Date()) {
     }
     if (
       await attempt(quote.company, async () => {
-        const pdf = await financePdf("quotes", quote, issuer, customer, false);
+        const pdf = await financePdf("quotes", quote, issuer, customer, D.quoteDepositDue(quote) > 0, { fallback: true });
         await deliver(db, state, {
           entry,
           to: customer.email,
@@ -385,7 +385,7 @@ async function autoSendIssued(db, userId, kind, id) {
       await log(db, { ...entry, recipient: "", subject: (kind === "quotes" ? "Devis " : "Facture ") + document.id, status: "skipped", error: "Pas d’adresse e-mail valide pour ce client." });
       return;
     }
-    const pdf = await financePdf(kind, document, issuer, customer, kind === "invoices", { fallback: true });
+    const pdf = await financePdf(kind, document, issuer, customer, kind === "invoices" || D.quoteDepositDue(document) > 0, { fallback: true });
     await deliver(db, state, {
       entry,
       to: customer.email,
@@ -632,8 +632,9 @@ function routes(db) {
       if (!wanted.length || wanted.some((a) => !mailer.validEmail(a))) D.fail("Indiquez une adresse e-mail valide pour le client.");
       if (wanted.length > 5) D.fail("Cinq destinataires au maximum.");
       const to = [...new Set(wanted.map((a) => a.trim()))].join(", ");
-      const qr = kind === "invoices" && req.body?.qr !== false && document.status !== "Payée";
-      const pdf = await financePdf(kind, document, issuer, customer, qr);
+      // An invoice's slip, or the deposit slip of a quote that asks for one.
+      const qr = req.body?.qr !== false && (kind === "invoices" ? document.status !== "Payée" : D.quoteDepositDue(document) > 0);
+      const pdf = await financePdf(kind, document, issuer, customer, qr, { fallback: kind === "quotes" });
       const extra = await extraAttachments(db, data, req.user, req.body?.documentIds, req.body?.uploads);
       await deliver(db, view, {
         entry: { company: document.company, kind: kind === "quotes" ? "quote" : "invoice", entityType: kind, entityId: document.id, createdBy: req.user.id },
@@ -718,7 +719,7 @@ function routes(db) {
         if (req.body?.attach !== false)
           attachments.push({
             filename: `${record.id}.pdf`,
-            content: await financePdf(entityType, record, issuer, customer, entityType === "invoices", { fallback: true }),
+            content: await financePdf(entityType, record, issuer, customer, entityType === "invoices" || (entityType === "quotes" && D.quoteDepositDue(record) > 0), { fallback: true }),
             contentType: "application/pdf",
           });
       }

@@ -78,13 +78,25 @@ function routes(db) {
       const { renderPDF } = require("./finance-pdf");
       // « qr=auto »: an issued invoice still to be paid gets its QR slip; when it cannot be made,
       // the PDF is given without it and the reason is sent along (header X-QR-Problem).
-      const payable = kind === "invoices" && document.status !== "Brouillon" && Number(document.amount) > Number(document.paid || 0);
+      // A quote carries the slip of its deposit (when it asks for one and it is not received yet).
+      const payable =
+        kind === "invoices"
+          ? document.status !== "Brouillon" && Number(document.amount) > Number(document.paid || 0)
+          : D.quoteDepositDue(document) > 0;
       let buffer, qrProblem = "";
       if (req.query.qr === "auto") {
         if (!payable)
           qrProblem =
             kind === "quotes"
-              ? "Un devis n’a pas de bulletin QR : une fois accepté, convertissez-le en facture, qui portera le bulletin QR."
+              ? document.status === "Brouillon"
+                ? "Le bulletin QR de l’acompte est ajouté une fois le devis émis."
+                : !(Number(document.depositPercent) > 0)
+                  ? "Ce devis ne demande pas d’acompte : pas de bulletin QR. La facture portera le bulletin QR."
+                  : document.invoiceId
+                    ? "Ce devis est facturé : le bulletin QR est sur la facture."
+                    : Number(document.depositPaid) > 0
+                      ? "L’acompte de ce devis est déjà reçu."
+                      : "Ce devis n’est plus valable : pas de bulletin QR."
               : document.status === "Brouillon"
                 ? "Le bulletin QR est ajouté une fois la facture émise."
                 : "Cette facture est entièrement payée : plus de bulletin QR à payer.";
