@@ -388,7 +388,8 @@ async function renderPDF(r, kind, issuer, customer, includeQR = false) {
     [billing.zip, billing.city].filter(Boolean).join(" "),
     billing.country === "CH" ? "" : billing.country,
     billing.vatNumber,
-    billing.email,
+    [billing.phone, billing.email].filter(Boolean).join(" · "),
+    String(billing.website || "").replace(/^https?:\/\//, ""),
   ].filter(Boolean);
   let sy = 151;
   issuerLines.forEach((v, i) => {

@@ -85,7 +85,7 @@ const core = ["admin", "direction"],
 const menus = {
   dashboard: ["Tableau de bord", Object.keys(roles)],
   companies: ["Entreprises", core],
-  employees: ["Salariés et comptes", [...hr, "manager"]],
+  employees: ["Salariés", [...hr, "manager"]],
   time: ["Heures", [...hr, "manager", "accounting", "employee"]],
   planning: ["Planning", [...hr, "manager", "employee"]],
   absences: ["Absences", [...hr, "manager", "employee"]],
@@ -110,7 +110,7 @@ const menus = {
   pilotage: ["Pilotage", [...core, "hr", "manager", "accounting", "employee"]],
   pro: ["Centre de gestion", [...core, "hr", "manager", "accounting", "employee"]],
   advanced: ["Outils avancés", Object.keys(roles)],
-  users: ["Comptes", ["admin"]],
+  users: ["Comptes d’accès", ["admin"]],
   audit: ["Journal", hr],
   settings: ["Mon compte", Object.keys(roles)],
 };
@@ -123,7 +123,9 @@ const navSections = [
   { id: "team", label: "Équipe", icon: "planning", pages: ["planning", "time", "absences", "employees"] },
   { id: "money", label: "Finances", icon: "invoices", pages: ["quotes", "invoices", "payments", "expenses"] },
   { id: "stock", label: "Matériel", icon: "inventory", pages: ["inventory", "tools", "vehicles", "suppliers"] },
-  { id: "manage", label: "Gestion", icon: "pro", pages: ["pro", "pilotage", "reports", "companies", "advanced", "audit", "settings"] },
+  { id: "manage", label: "Gestion", icon: "pro", pages: ["pro", "pilotage", "reports", "advanced", "settings"] },
+  // Companies, accounts and the log: easy to find, together.
+  { id: "admin", label: "Administration", icon: "admin", pages: ["companies", "users", "audit"] },
 ];
 const navigationGroups = navSections.map((s) => [s.label, s.pages]);
 // What the person calls things: a client's « Gestion » is their own space.
@@ -148,7 +150,7 @@ function pageAvailable(k) {
     !!menus[k] &&
     (k !== "trade" || hasTrade("electricite", "solaire")) &&
     can(menus[k][1]) &&
-    k !== "users" &&
+    (k !== "users" || (profile?.role === "admin" && profile?.company === "group")) &&
     (k !== "mailbox" || !!window.SGOWebmail?.hasAccess?.()) &&
     (k !== "whatsapp" || !!window.SGOWhatsApp?.hasAccess?.()) &&
     (k !== "phone" || !!window.SGOPhone?.hasAccess?.())
@@ -214,6 +216,8 @@ function navigationIcon(key) {
     reports: '<path d="M4 3v18h17M8 16v-4M13 16V7M18 16v-7"/>',
     settings: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
     pro: '<path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/>',
+    admin: '<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>',
+    users: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
     repair: '<path d="M15.5 3.5a4.5 4.5 0 0 0-4.2 6.1L4 16.9a1.9 1.9 0 0 0 2.7 2.7l7.3-7.3a4.5 4.5 0 0 0 6.1-4.2l-2.6 2.6-2.4-.6-.6-2.4 2.6-2.6Z"/>',
   };
   const aliases = {maintenance:"planning",tools:"settings",suppliers:"inventory",companies:"projects",pilotage:"reports",advanced:"dashboard",audit:"quotes"};
@@ -2445,16 +2449,15 @@ const views = {
     genericPage("employees") +
     (profile.role === "admin" && profile.company === "group"
       ? heading(
-          "Autres comptes",
-          btn("Créer un accès", "user-form", "", "primary"),
+          "Comptes sans fiche salarié",
+          '<button type="button" class="btn secondary" data-shortcut="users">Voir tous les comptes</button> ' + btn("Créer un accès", "user-form", "", "primary"),
         ) +
-        '<p class="muted">Comptes sans fiche salarié active : clients, partenaires et administration.</p><div id="usersList">Chargement…</div>'
+        '<p class="muted">Clients, partenaires et administration. Tous les comptes sont dans Administration › Comptes d’accès.</p><div id="usersList">Chargement…</div>'
       : ""),
+  companies: companiesView,
   users: () =>
-    heading(
-      "Comptes utilisateurs",
-      btn("Créer un accès", "user-form", "", "primary"),
-    ) + '<div id="usersList">Chargement…</div>',
+    heading("Comptes d’accès", btn("Créer un accès", "user-form", "", "primary")) +
+    '<p class="muted acc-intro">Chaque personne qui se connecte à l’application a un compte : vous, votre équipe et vos clients. Vous les retrouvez tous ici.</p><div id="usersList">Chargement…</div>',
   audit: () =>
     heading("Journal serveur") + '<div id="auditList">Chargement…</div>',
   settings: () =>
@@ -3071,6 +3074,8 @@ function billingSettings() {
         "vatNumber",
         "iban",
         "email",
+        "phone",
+        "website",
       ].map((k, i) => [
         k,
         [
@@ -3082,6 +3087,8 @@ function billingSettings() {
           "Numéro TVA",
           "IBAN",
           "E-mail",
+          "Téléphone",
+          "Site internet",
         ][i],
         "text?",
       ]),
@@ -3863,6 +3870,138 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
   const inside = profile.role !== "client" && internal.length ? `<details class="doc-internal"><summary>${uiIcon("lock")} Pour vous (pas sur le document)</summary>${internal.join("")}</details>` : "";
   return `<div class="doc-view" data-doc="${esc(k + ":" + id)}">${hero}${actions}${paper}${inside}</div>`;
 }
+// ----- Companies: their details, shown on quotes, invoices, repair reports and e-mails -----
+const formatIban = (v) => String(v || "").replace(/\s+/g, "").replace(/(.{4})/g, "$1 ").trim();
+function companyMissing(c) {
+  if (c.id === "group") return [];
+  const b = c.billing || {};
+  return [
+    !(b.street && b.zip && b.city) && "adresse",
+    !b.phone && "téléphone",
+    !b.email && "e-mail",
+    !b.iban && "IBAN",
+  ].filter(Boolean);
+}
+function companyCard(c) {
+  const b = c.billing || {};
+  const address = [[b.street, b.buildingNumber].filter(Boolean).join(" "), [b.zip, b.city].filter(Boolean).join(" "), b.country && b.country !== "CH" ? b.country : ""].filter(Boolean).join(", ");
+  const fact = (label, value) => `<div><dt>${esc(label)}</dt><dd>${value || '<span class="muted">—</span>'}</dd></div>`;
+  const missing = companyMissing(c);
+  const canEdit = can(core);
+  return `<article class="card co-card">
+    <div class="co-head"><img class="co-logo company-row-logo" src="${companyLogoPath(c.id)}" alt="" width="56" height="56"><div class="co-title"><h3>${esc(c.name)}</h3><small>${esc([c.type, c.code].filter(Boolean).join(" · "))}</small></div>${canEdit ? `<button type="button" class="btn secondary" data-action="company-edit" data-id="${esc(c.id)}">${uiIcon("edit")}<span>Modifier</span></button>` : ""}</div>
+    <dl class="co-facts">
+      ${fact("Adresse", esc(address))}
+      ${fact("Téléphone", b.phone ? `<a href="tel:${esc(b.phone.replace(/\s+/g, ""))}">${esc(b.phone)}</a>` : "")}
+      ${fact("E-mail", b.email ? `<a href="mailto:${esc(b.email)}">${esc(b.email)}</a>` : "")}
+      ${fact("Site internet", b.website ? `<a href="${esc(b.website)}" target="_blank" rel="noopener noreferrer">${esc(b.website.replace(/^https?:\/\//, ""))}</a>` : "")}
+      ${c.id === "group" ? "" : fact("N° TVA", esc(b.vatNumber || ""))}
+      ${c.id === "group" ? "" : fact("IBAN", b.iban ? `<span class="co-iban">${esc(formatIban(b.iban))}</span>` : "")}
+    </dl>
+    ${missing.length ? `<p class="co-missing">${uiIcon("alert")}<span>À compléter : ${esc(missing.join(", "))}. Ces informations figurent sur vos devis et factures.</span></p>` : ""}
+  </article>`;
+}
+function companiesView() {
+  const list = visible("companies").sort((a, b) => (a.id === "group" ? -1 : b.id === "group" ? 1 : String(a.name).localeCompare(String(b.name), "fr")));
+  return (
+    heading("Entreprises", createRoles.companies && can(createRoles.companies) ? btn("Ajouter une entreprise", "new", "companies", "primary") : "") +
+    '<p class="muted acc-intro">Les coordonnées de chaque entreprise figurent sur ses devis, factures, bons de dépannage et e-mails. Cliquez sur « Modifier » pour les compléter.</p>' +
+    (list.length ? `<div class="co-grid">${list.map(companyCard).join("")}</div>` : '<article class="card empty">Aucune entreprise.</article>')
+  );
+}
+function companyForm(id) {
+  const c = find("companies", id);
+  if (!c) return notice("Entreprise introuvable : actualisez la page.");
+  const b = c.billing || {};
+  const input = (name, label, value, attrs = "") => `<label for="f_${name}">${esc(label)}<input id="f_${name}" name="${name}" value="${esc(value ?? "")}" ${attrs}></label>`;
+  const group = c.id === "group";
+  modal(
+    "Modifier « " + c.name + " »",
+    `<form id="entityForm" method="post" data-kind="company.update" class="co-form"><input type="hidden" name="id" value="${esc(c.id)}">
+      <fieldset><legend>L’entreprise</legend><div class="co-form-grid">
+        ${input("name", "Nom", c.name, 'required maxlength="120"')}
+        ${input("type", "Secteur (ex. Électricité)", c.type, 'maxlength="80"')}
+      </div></fieldset>
+      <fieldset><legend>Adresse</legend><div class="co-form-grid co-address">
+        ${input("street", "Rue", b.street, 'maxlength="200" autocomplete="address-line1"')}
+        ${input("buildingNumber", "Numéro", b.buildingNumber, 'maxlength="20"')}
+        ${input("zip", "Code postal", b.zip, 'maxlength="20" inputmode="numeric" autocomplete="postal-code"')}
+        ${input("city", "Ville", b.city, 'maxlength="200" autocomplete="address-level2"')}
+        ${input("country", "Pays (CH ou LI)", b.country || "CH", 'maxlength="2"')}
+      </div></fieldset>
+      <fieldset><legend>Pour vous joindre</legend><div class="co-form-grid">
+        ${input("phone", "Téléphone", b.phone, 'type="tel" maxlength="40" placeholder="021 555 00 00" autocomplete="tel"')}
+        ${input("email", "E-mail", b.email, 'type="email" maxlength="200" placeholder="info@exemple.ch" autocomplete="email"')}
+        ${input("website", "Site internet", b.website, 'maxlength="200" placeholder="www.exemple.ch" inputmode="url"')}
+      </div></fieldset>
+      ${group ? "" : `<fieldset><legend>Facturation</legend><div class="co-form-grid">
+        ${input("vatNumber", "Numéro TVA (si assujetti)", b.vatNumber, 'maxlength="200" placeholder="CHE-123.456.789 TVA"')}
+        ${input("iban", "IBAN (compte qui reçoit les paiements)", b.iban ? formatIban(b.iban) : "", 'maxlength="60" autocomplete="off"')}
+        ${input("paymentDays", "Délai de paiement (jours)", b.paymentDays ?? 30, 'type="number" min="0" max="365" step="1"')}
+      </div><p id="ibanHint" class="iban-hint muted" aria-live="polite"></p></fieldset>`}
+      <p class="muted">Les devis et factures déjà émis gardent les coordonnées de leur date d’émission.</p>
+      <p id="formError" role="alert" class="error"></p>
+      <div class="form-actions">${btn("Annuler", "close-modal")}<button type="submit" class="btn primary">Enregistrer</button></div>
+    </form>`,
+  );
+  $("f_iban")?.addEventListener("input", showIbanHint);
+  showIbanHint();
+}
+
+// ----- Access accounts: everyone who signs in (team and clients), easy to find -----
+let accountFilter = "all";
+const accountKind = (u) => (u.role === "client" ? "clients" : "team");
+function accountLink(u) {
+  if (u.employee_id) return "Fiche salarié : " + (name("employees", u.employee_id) || u.employee_id);
+  if (u.client_id) return "Fiche client : " + (name("clients", u.client_id) || u.client_id);
+  return "Sans fiche";
+}
+function accountRow(u) {
+  const photo = state.employees.find((e) => same(e.id, u.employee_id))?.photo;
+  const seen = u.last_login_at ? "Dernière connexion le " + new Date(u.last_login_at).toLocaleDateString("fr-CH", { timeZone: "Europe/Zurich" }) : "Jamais connecté";
+  const where = [accountLink(u), name("companies", u.company)].filter(Boolean).join(" · ");
+  const self = same(u.id, profile.id);
+  const more = [
+    btn("Réinitialiser le mot de passe", "reset-password", u.id),
+    !self ? (u.disabled ? btn("Réactiver", "enable-user", u.id) : btn("Désactiver", "disable-user", u.id, "danger")) : "",
+    !self ? btn("Supprimer", "delete-user", u.id, "danger") : "",
+  ].filter(Boolean).join("");
+  const search = [u.name, u.email, roles[u.role], accountLink(u), name("companies", u.company)].join(" ").toLowerCase();
+  return `<article class="acc-row ${u.disabled ? "is-disabled" : ""}" data-acc-kind="${accountKind(u)}" data-acc-disabled="${u.disabled ? 1 : 0}" data-search="${esc(search)}">
+    ${photo ? `<img class="person-list-photo" src="${esc(photo)}" alt="" width="40" height="40" loading="lazy">` : `<span class="person-list-photo person-list-initial" aria-hidden="true">${esc(String(u.name || "?").slice(0, 1).toUpperCase())}</span>`}
+    <div class="acc-main"><b>${esc(u.name)}${self ? ' <small class="muted">(vous)</small>' : ""}</b><a href="mailto:${esc(u.email)}">${esc(u.email)}</a></div>
+    <div class="acc-meta"><span class="acc-tags">${badge(roles[u.role] || u.role)}${u.disabled ? badge("Désactivé") : ""}</span><small>${esc(where)}</small><small class="muted">${esc(seen)}</small></div>
+    <div class="acc-actions">${btn("Modifier", "edit-user", u.id, "secondary")}<details class="acc-more"><summary aria-label="Plus d’actions pour ${esc(u.name)}">${uiIcon("more")}</summary><div class="acc-more-menu">${more}</div></details></div>
+  </article>`;
+}
+function accountListHtml(list, withTools) {
+  if (!list.length) return '<article class="card empty">Aucun compte.</article>';
+  const count = (f) => list.filter((u) => (f === "all" ? true : f === "disabled" ? u.disabled : accountKind(u) === f)).length;
+  const order = (u) => [u.disabled ? 1 : 0, u.role === "client" ? 1 : 0, String(u.name || "").toLowerCase()];
+  const sorted = [...list].sort((a, b) => {
+    const x = order(a), y = order(b);
+    return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2], "fr");
+  });
+  const tools = withTools
+    ? `<div class="acc-tools"><label class="acc-search" for="accountSearch">${uiIcon("search")}<input id="accountSearch" type="search" autocomplete="off" placeholder="Rechercher un nom, un e-mail…" aria-label="Rechercher un compte"></label><div class="acc-filters" role="group" aria-label="Filtrer les comptes">${[["all", "Tous"], ["team", "Équipe"], ["clients", "Clients"], ["disabled", "Désactivés"]]
+        .map(([f, label]) => `<button type="button" class="acc-filter ${accountFilter === f ? "active" : ""}" data-action="acc-filter" data-id="${f}" aria-pressed="${accountFilter === f}">${label} <b>${count(f)}</b></button>`)
+        .join("")}</div></div>`
+    : "";
+  return `${tools}<div class="acc-list card">${sorted.map(accountRow).join("")}</div><p id="accountNone" class="muted acc-none hidden">Aucun compte ne correspond.</p>`;
+}
+function applyAccountFilter() {
+  const q = ($("accountSearch")?.value || "").trim().toLowerCase();
+  const rows = [...document.querySelectorAll("#usersList .acc-row")];
+  let shown = 0;
+  for (const row of rows) {
+    const f = $("accountSearch") ? accountFilter : "all";
+    const okFilter = f === "all" || (f === "disabled" ? row.dataset.accDisabled === "1" : row.dataset.accKind === f);
+    const ok = okFilter && (!q || row.dataset.search.includes(q));
+    row.classList.toggle("hidden", !ok);
+    if (ok) shown++;
+  }
+  $("accountNone")?.classList.toggle("hidden", shown > 0 || !rows.length);
+}
 async function loadUsers() {
   try {
     const out = await api("state/users");
@@ -3876,39 +4015,15 @@ async function loadUsers() {
         : "Sans compte";
     });
     if (!$("usersList")) return;
-    $("usersList").innerHTML = table(
-      ["Nom", "E-mail", "Rôle", "Salarié", "Statut", ""],
-      out.users
-        .filter(
-          (u) =>
-            page !== "employees" ||
-            !state.employees.some(
-              (e) => !e.deletedAt && same(e.id, u.employee_id),
-            ),
-        )
-        .filter((u) => !company || u.company === company)
-        .map((u) => [
-          personListName(
-            u,
-            state.employees.find((e) => same(e.id, u.employee_id))?.photo,
-          ),
-          esc(u.email),
-          esc(roles[u.role]),
-          u.employee_id ? esc(name("employees", u.employee_id)) : "Non",
-          u.disabled ? "Désactivé" : "Actif",
-          btn("Modifier / relier", "edit-user", u.id) +
-            " " +
-            btn("Réinitialiser le mot de passe", "reset-password", u.id) +
-            " " +
-            (!same(u.id, profile.id) && !u.disabled
-              ? btn("Désactiver", "disable-user", u.id, "danger")
-              : "") +
-            " " +
-            (!same(u.id, profile.id)
-              ? btn("Supprimer", "delete-user", u.id, "danger")
-              : ""),
-        ]),
-    );
+    const listed = out.users
+      .filter(
+        (u) =>
+          page !== "employees" ||
+          !state.employees.some((e) => !e.deletedAt && same(e.id, u.employee_id)),
+      )
+      .filter((u) => !company || u.company === company);
+    $("usersList").innerHTML = accountListHtml(listed, page === "users");
+    applyAccountFilter();
   } catch (e) {
     if ($("usersList")) $("usersList").textContent = e.message;
   }
@@ -5027,6 +5142,17 @@ document.addEventListener("click", async (e) => {
         )
       )
         await mutate("delete", { id }, null, "state/users/delete");
+    } else if (a === "company-edit") {
+      companyForm(id);
+    } else if (a === "acc-filter") {
+      accountFilter = id;
+      document.querySelectorAll(".acc-filter").forEach((b) => {
+        b.classList.toggle("active", b.dataset.id === id);
+        b.setAttribute("aria-pressed", String(b.dataset.id === id));
+      });
+      applyAccountFilter();
+    } else if (a === "enable-user") {
+      await mutate("enable", { id }, null, "state/users/enable");
     } else if (a === "disable-user") {
       if (confirm("Désactiver ce compte et ses sessions ?"))
         await mutate("disable", { id }, null, "state/users/disable");
@@ -5352,6 +5478,7 @@ function filterChatConversations(value) {
   });
 }
 document.addEventListener("input", (e) => {
+  if (e.target.id === "accountSearch") applyAccountFilter();
   // Typed by the person: no longer replaced when the client changes.
   if (["f_address", "f_site"].includes(e.target.id)) delete e.target.dataset.auto;
   if (["lineCost", "lineMarkup", "linePrice"].includes(e.target.name) && e.target.closest(".invoice-line"))

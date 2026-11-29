@@ -26,9 +26,10 @@ function signatureLines(company, settings) {
   return [
     company?.name || "Sousa Group One",
     address,
-    settings?.signature?.phone ? "Tél. " + settings.signature.phone : "",
+    // The e-mail settings first, else the company's own details.
+    settings?.signature?.phone || b.phone ? "Tél. " + (settings?.signature?.phone || b.phone) : "",
     b.email || "",
-    settings?.signature?.website || "",
+    settings?.signature?.website || String(b.website || "").replace(/^https?:\/\//, ""),
     settings?.signature?.extra || "",
   ].filter(Boolean);
 }
