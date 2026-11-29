@@ -271,10 +271,13 @@
     for (const panel of root.querySelectorAll("[data-project-panel]")) panel.hidden = panel.dataset.projectPanel !== tab;
     cache.projectTab = tab;
   }
-  async function openProject(id) {
+  async function openProject(id, wantTab = "") {
     if (!id) throw new Error("Chantier introuvable.");
     const out = await api("project/" + encodeURIComponent(id));
-    if (cache.project?.project?.id !== out.project.id) cache.projectTab = "overview";
+    // A repair opens on its report (« bon de dépannage »).
+    const repair = out.project.kind === "repair" && window.SGORepair;
+    if (cache.project?.project?.id !== out.project.id) cache.projectTab = repair ? "repair" : "overview";
+    if (wantTab) cache.projectTab = wantTab;
     cache.project = out;
     const p = out.project;
     const finance = out.finance;
@@ -303,7 +306,7 @@
     const email = out.client && C ? C.emails(out.client)[0]?.address : out.client?.email;
 
     const actions = [
-      !["Terminé", "Payé", "Archivé"].includes(p.status) && staff ? tile("Terminer le chantier", "check", `data-pro-action="finish-project" data-id="${esc(p.id)}"`, "main") : "",
+      !["Terminé", "Payé", "Archivé"].includes(p.status) && staff ? tile(repair ? "Terminer et facturer" : "Terminer le chantier", "check", `data-pro-action="finish-project" data-id="${esc(p.id)}"`, "main") : "",
       out.conversation
         ? tile("Discussion", "message", `data-pro-action="open-conversation" data-key="thread:${esc(out.conversation.id)}"`)
         : ["admin", "direction", "manager"].includes(role) ? tile("Créer la discussion", "message", `data-action="chat-create-project" data-id="${esc(p.id)}"`) : "",
@@ -357,18 +360,20 @@
       ${block(`Interventions & signatures ${count(work.length)}`, rowList(work, (x) => row("briefcase", esc(x.title), `${fmtDateTime(x.scheduled_at)}${x.customer_signature ? ` · signé par ${esc(x.customer_signature)}` : " · signature en attente"}`, `${statusBadge(x.status)}<a class="btn secondary" href="/api/pro/intervention/${encodeURIComponent(x.id)}.pdf">PDF</a>`), "Aucun bon d’intervention."))}`;
     const historyPanel = block("Historique des modifications", rowList(out.history || [], (x) => row("clock", esc(x.event_type), `${fmtDateTime(x.created_at)}${x.entity_type ? " · " + esc(x.entity_type) : ""}`), "Aucune activité enregistrée."));
 
-    const panels = { overview, files: filesPanel, work: workPanel, money: moneyPanel, handover: handoverPanel, history: historyPanel };
+    // A repair shows its report first (on a phone, right under the title); the figures go to
+    // « Aperçu », the actions and « Ajouter » under the report.
+    const kpiBlock = `<div class="pj-kpis">${kpis}</div>`;
+    const actionBlock = `${actions.length ? `<nav class="pj-actions" aria-label="Actions du chantier">${actions.join("")}</nav>` : ""}${core().projectAddBar?.(p.id, "full") || ""}`;
+    const panels = { ...(repair ? { repair: window.SGORepair.panel(out) + actionBlock } : {}), overview: repair ? kpiBlock + overview : overview, files: filesPanel, work: workPanel, money: moneyPanel, handover: handoverPanel, history: historyPanel };
     const tab = cache.projectTab && panels[cache.projectTab] ? cache.projectTab : "overview";
     const tabCount = { files: docs.length, work: time.length + expenses.length };
     core().modal(p.title || `Chantier ${p.id}`, `<div class="pj-sheet pf-sheet" data-project="${esc(p.id)}">
       <header class="pj-head">
-        <div class="pj-tags">${statusBadge(p.status)}<span class="pj-ref">${esc(p.id)}</span>${out.company?.name ? `<span class="pj-ref">${esc(out.company.name)}</span>` : ""}</div>
+        <div class="pj-tags">${statusBadge(p.status)}${repair ? `<span class="pj-ref pj-kind">${icon("repair")} Dépannage</span>` : ""}<span class="pj-ref">${esc(p.id)}</span>${out.company?.name ? `<span class="pj-ref">${esc(out.company.name)}</span>` : ""}</div>
         <div class="pj-progress"><div><span>Avancement</span><b>${progress} %</b></div><progress max="100" value="${progress}" aria-label="Avancement ${progress} %"></progress></div>
       </header>
-      <div class="pj-kpis">${kpis}</div>
-      ${actions.length ? `<nav class="pj-actions" aria-label="Actions du chantier">${actions.join("")}</nav>` : ""}
-      ${core().projectAddBar?.(p.id, "full") || ""}
-      <div class="pf-tabs" role="tablist" aria-label="Rubriques du chantier">${PROJECT_TABS.filter(([k]) => k !== "money" || role !== "employee").map(([k, label]) => `<button type="button" role="tab" data-pro-action="project-tab" data-project-tab="${k}" class="${k === tab ? "active" : ""}" aria-selected="${k === tab}">${esc(label)}${tabCount[k] ? ` <span class="pj-count">${tabCount[k]}</span>` : ""}</button>`).join("")}</div>
+      ${repair ? "" : kpiBlock + actionBlock}
+      <div class="pf-tabs" role="tablist" aria-label="Rubriques du chantier">${[...(repair ? [["repair", "Bon de dépannage"]] : []), ...PROJECT_TABS].filter(([k]) => k !== "money" || role !== "employee").map(([k, label]) => `<button type="button" role="tab" data-pro-action="project-tab" data-project-tab="${k}" class="${k === tab ? "active" : ""}" aria-selected="${k === tab}">${esc(label)}${tabCount[k] ? ` <span class="pj-count">${tabCount[k]}</span>` : ""}</button>`).join("")}</div>
       ${Object.entries(panels).map(([k, html]) => `<div class="pf-panel" role="tabpanel" data-project-panel="${k}"${k === tab ? "" : " hidden"}>${html}</div>`).join("")}
     </div>`);
   }
@@ -659,7 +664,7 @@
       else if (action === "open-conversation") { core().closeModal(true); core().selectConversation(b.dataset.key); }
       else if (action === "open-finance") core().documentModal(b.dataset.kind, b.dataset.id);
       else if (action === "finish-project") {
-        if (!confirm("Terminer ce chantier et préparer sa facturation ?")) return;
+        if (!confirm(cache.project?.project?.kind === "repair" ? "Terminer ce dépannage et préparer sa facture (à compléter avec vos prix) ?" : "Terminer ce chantier et préparer sa facturation ?")) return;
         await core().mutate("project.finish", { id: b.dataset.id });
         await openProject(b.dataset.id);
       }

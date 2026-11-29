@@ -652,6 +652,43 @@ function routes(db) {
     }),
   );
 
+  // The signed repair report (« bon de dépannage »), to the régie (or anyone who needs it).
+  r.post(
+    "/repair/:id",
+    wrap(async (req, res) => {
+      if (!D.privileged(req.user, D.OPS)) D.fail("Accès non autorisé.", 403);
+      const { data, view } = await viewOf(req.user);
+      const project = view.projects.find((x) => D.same(x.id, req.params.id) && !x.deletedAt);
+      if (!project || project.kind !== "repair") D.fail("Dépannage introuvable.", 404);
+      const docId = project.repair?.documentId;
+      if (!project.repair?.signedAt || !docId) D.fail("Faites d’abord signer le bon de dépannage.");
+      const account = companyOf(view, project.company);
+      const companyName = (view.companies || []).find((c) => D.same(c.id, project.company))?.name || project.company;
+      if (!mailer.configured(account)) D.fail(`Aucune adresse Gmail n’est configurée pour ${companyName}.`, 503);
+      const wanted = mailer.addressList(req.body?.to).slice(0, 6);
+      if (!wanted.length || wanted.some((a) => !mailer.validEmail(a))) D.fail("Indiquez une adresse e-mail valide.");
+      if (wanted.length > 5) D.fail("Cinq destinataires au maximum.");
+      const to = [...new Set(wanted.map((a) => a.trim()))].join(", ");
+      const attachments = await extraAttachments(db, data, req.user, [docId], []);
+      const r = project.repair || {};
+      const day = r.date ? r.date.split("-").reverse().join(".") : "";
+      const subject = text(req.body?.subject, 200) || `Bon de dépannage — ${project.address}${day ? " — " + day : ""}`;
+      const body =
+        text(req.body?.text, 8000) ||
+        `Bonjour,\n\nVeuillez trouver ci-joint le bon de dépannage signé pour notre intervention${day ? " du " + day : ""} à l’adresse ${project.address}${r.unit ? " (" + r.unit + ")" : ""}${r.residentName ? ", chez " + r.residentName : ""}.${r.requesterReference ? "\nVotre référence : " + r.requesterReference + "." : ""}\n\nNous restons à votre disposition pour toute question.`;
+      await deliver(db, view, {
+        entry: { company: project.company, kind: "repair-report", entityType: "projects", entityId: String(project.id), createdBy: req.user.id },
+        to,
+        companyId: project.company,
+        subject,
+        body,
+        attachments,
+        sender: req.user.name || "",
+      });
+      res.json({ ok: true, to, from: mailer.sender(account)?.address || "" });
+    }),
+  );
+
   // A message prepared with the assistant (reminder, quote follow-up, progress update).
   r.post(
     "/client-message",

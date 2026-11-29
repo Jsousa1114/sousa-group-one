@@ -1207,6 +1207,67 @@ function routes(db) {
     res.send(Buffer.concat(chunks));
   }));
 
+  // Repairs (« dépannages »): the report printed before the signature (to sign on paper if
+  // needed), and the signature drawn by the resident on the technician's phone.
+  const repairParts = (view, project, user) => ({
+    requester: active(view.clients).find((x) => same(x.id, project.clientId)) || null,
+    issuer: active(view.companies).find((x) => same(x.id, project.company)) || null,
+    technicians: (project.team || []).map((id) => active(view.employees).find((x) => same(x.id, id))?.name).filter(Boolean).concat((project.team || []).length ? [] : [user.name].filter(Boolean)),
+  });
+  router.get("/project/:id/repair.pdf", wrap(async (req, res) => {
+    if (req.user.role === "client") D.fail("Bon inaccessible.", 404);
+    const { view } = await stateContext(db, req.user);
+    const project = active(view.projects).find((x) => same(x.id, req.params.id));
+    if (!project || project.kind !== "repair") D.fail("Dépannage inaccessible.", 404);
+    const pdf = await require("./repair-pdf").renderRepairPDF({ project, ...repairParts(view, project, req.user) });
+    res.set({ "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="bon-depannage-${encodeURIComponent(project.id)}.pdf"`, "Cache-Control": "no-store" });
+    res.send(pdf);
+  }));
+  router.post("/project/:id/repair/sign", wrap(async (req, res) => {
+    const signerName = String(req.body?.signerName || "").trim().slice(0, 200);
+    if (!signerName) D.fail("Indiquez le nom de la personne qui signe.");
+    if (req.body?.confirmed !== true) D.fail("La personne doit confirmer que l’intervention a été effectuée.");
+    const raw = String(req.body?.image || "").replace(/^data:image\/png;base64,/, "");
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) D.fail("Signature illisible : recommencez.");
+    const image = Buffer.from(raw, "base64");
+    if (image.length < 200 || image.length > 600 * 1024 || !image.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])))
+      D.fail("Signature illisible : recommencez.");
+    const result = await withStateWrite(db, req.user.id, "repair.sign", async (client, data, user) => {
+      const project = (data.projects || []).find((x) => same(x.id, req.params.id));
+      if (user.role === "client" || !project || !D.canProject(data, user, project) || !(D.privileged(user, D.OPS) || user.role === "employee"))
+        D.fail("Dépannage inaccessible.", 404);
+      if (project.kind !== "repair") D.fail("Ce chantier n’est pas un dépannage.");
+      if (!String(project.repair?.work || "").trim()) D.fail("Décrivez d’abord le travail effectué, puis faites signer.");
+      const at = new Date().toISOString();
+      const view = D.viewState(data, user);
+      const signedProject = { ...project, repair: { ...project.repair, signerName } };
+      const pdf = await require("./repair-pdf").renderRepairPDF({ project: signedProject, ...repairParts(view, project, user), signature: { image, name: signerName, at } });
+      const doc = {
+        id: randomUUID(),
+        name: `Bon de dépannage ${project.id} signé.pdf`,
+        company: project.company,
+        project: String(project.id),
+        employeeId: "",
+        clientId: "",
+        category: "repair-report",
+        createdAt: at,
+        uploadedBy: user.id,
+        visibility: "team",
+        mime: "application/pdf",
+        size: pdf.length,
+      };
+      await require("./storage").saveFile(client, doc.id, pdf, "application/pdf");
+      data.documents = [...(data.documents || []), doc];
+      project.repair = { ...project.repair, signerName, signedAt: at, signedBy: user.id, documentId: doc.id };
+      await client.query(
+        `INSERT INTO app_events(event_type,actor_user_id,company,project_id,entity_type,entity_id,payload) VALUES('repair.signed',$1,$2,$3,'project',$3,$4)`,
+        [user.id, project.company, String(project.id), JSON.stringify({ signerName, documentId: doc.id })],
+      );
+      return { data, changed: ["projects", "documents"], result: { projectId: String(project.id), documentId: doc.id, signerName, signedAt: at }, audit: { projectId: String(project.id), signerName, documentId: doc.id } };
+    });
+    res.json({ ok: true, ...result.result });
+  }));
+
   router.get("/intervention/:id.pdf", wrap(async (req, res) => {
     const order = (await db.query("SELECT * FROM work_orders WHERE id=$1", [String(req.params.id)])).rows[0];
     if (!order || !companyAllowed(req.user, order.company)) D.fail("Rapport inaccessible.", 404);
