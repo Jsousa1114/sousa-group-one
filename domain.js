@@ -640,10 +640,20 @@ function finishProject(d, u, project, now) {
           .map(({ id, name }) => ({ id, name })),
         capturedAt: now,
       };
-      inv.workSummary = `Chantier ${project.id} — ${project.title}\n${project.address || ""}\n${project.description || ""}\nHeures enregistrées : ${d.time
-        .filter((t) => same(t.project, project.id))
-        .reduce((n, t) => n + Number(t.hours || 0), 0)
-        .toFixed(2)} h.\nTerminé le ${day}.`;
+      // A repair's invoice already describes the work (place, resident, work, material).
+      if (project.kind !== "repair")
+        inv.workSummary = [
+          `Chantier ${project.id} — ${project.title}`,
+          project.address || "",
+          project.description || "",
+          `Heures enregistrées : ${d.time
+            .filter((t) => same(t.project, project.id))
+            .reduce((n, t) => n + Number(t.hours || 0), 0)
+            .toFixed(2)} h.`,
+          `Terminé le ${day.split("-").reverse().join(".")}.`,
+        ]
+          .filter(Boolean)
+          .join("\n");
     }
   return project;
 }
@@ -1622,6 +1632,12 @@ function applyCommand(
         createdAt: r.createdAt,
         updatedAt: now,
       });
+      // The project summary printed on an invoice can be changed, or removed when emptied.
+      if (k === "invoices" && p.workSummary !== undefined) {
+        const summary = text(String(p.workSummary ?? "").trim(), "Récapitulatif du chantier", 5000, true);
+        if (summary) r.workSummary = summary;
+        else delete r.workSummary;
+      }
       result = r;
     } else result = out;
   } else if (action === "quote.convert") {

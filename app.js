@@ -2780,7 +2780,7 @@ function financeForm(k, r, initial) {
       .map(([v, t]) => `<option value="${v}">${t}</option>`)
       .join(
         "",
-      )}</select></label>${field(["message", "Introduction / message au client", "textarea?"])}${field(["scope", "Objet détaillé des travaux", "textarea?"])}${field(["exclusions", "Non compris / options", "textarea?"])}${field(["terms", "Conditions", "textarea?"])}<label>Acompte demandé (%)<input name="depositPercent" type="number" min="0" max="100" step="0.01" value="0" required></label><p class="muted">0 = sans acompte. Le QR demandera l’acompte restant, puis le solde une fois l’acompte encaissé.</p>${field(["paymentNote", "Consigne de paiement", "textarea?"])}${field(["paymentReference", "Référence bancaire structurée (facultatif)", "text?"])}${k === "quotes" ? '<label>Zone de signature<select name="signature"><option value="true">Oui</option><option value="false">Non</option></select></label>' : ""}${r ? `<input type="hidden" name="id" value="${esc(r.id)}"><input type="hidden" name="kind" value="${k}">` : ""}`,
+      )}</select></label>${field(["message", "Introduction / message au client", "textarea?"])}${field(["scope", "Objet détaillé des travaux", "textarea?"])}${k === "invoices" && r && (r.workSummary || r.project) ? `${field(["workSummary", "Récapitulatif du chantier", "textarea?"])}<div class="summary-tools"><p class="muted" id="summaryHint">Imprimé sur la facture. Modifiez-le comme vous voulez ; vide, il n’est pas imprimé.</p>${btn("Retirer de la facture", "summary-clear")}</div>` : ""}${field(["exclusions", "Non compris / options", "textarea?"])}${field(["terms", "Conditions", "textarea?"])}<label>Acompte demandé (%)<input name="depositPercent" type="number" min="0" max="100" step="0.01" value="0" required></label><p class="muted">0 = sans acompte. Le QR demandera l’acompte restant, puis le solde une fois l’acompte encaissé.</p>${field(["paymentNote", "Consigne de paiement", "textarea?"])}${field(["paymentReference", "Référence bancaire structurée (facultatif)", "text?"])}${k === "quotes" ? '<label>Zone de signature<select name="signature"><option value="true">Oui</option><option value="false">Non</option></select></label>' : ""}${r ? `<input type="hidden" name="id" value="${esc(r.id)}"><input type="hidden" name="kind" value="${k}">` : ""}`,
     r
       ? "Modifier le brouillon"
       : k === "quotes"
@@ -4485,7 +4485,10 @@ document.addEventListener("click", async (e) => {
       documentModal(a === "quote" ? "quotes" : "invoices", id);
     else if (a === "print") window.print();
     else if (a === "billing-settings") billingSettings();
-    else if (a === "finance-edit") {
+    else if (a === "summary-clear") {
+      if ($("f_workSummary")) $("f_workSummary").value = "";
+      if ($("summaryHint")) $("summaryHint").textContent = "Le récapitulatif sera retiré de la facture quand vous cliquerez sur « Enregistrer ».";
+    } else if (a === "finance-edit") {
       const [k, rid] = id.split(":");
       financeForm(k, find(k, rid));
     } else if (a === "finance-client") {

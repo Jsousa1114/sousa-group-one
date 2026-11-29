@@ -448,3 +448,26 @@ test("issued, expired or refused quotes can be deleted; accepted quotes and issu
   assert.throws(() => cmd(d, "finance.delete", { kind: "quotes", id: accepted.id }), /archivez-le/);
   assert.equal(accepted.deletedAt, undefined);
 });
+test("the project summary of an invoice can be changed or removed before it is issued", async () => {
+  const d = fixture();
+  d.projects.push({ id: "p-sum", company: "home", clientId: "c1", title: "Rénovation cuisine", address: "Rue du Lac 4, Vevey", description: "", team: [] });
+  cmd(d, "project.finish", { id: "p-sum" });
+  const inv = d.invoices[0];
+  // Swiss date, no empty line for a missing description.
+  assert.equal(inv.workSummary, "Chantier p-sum — Rénovation cuisine\nRue du Lac 4, Vevey\nHeures enregistrées : 0.00 h.\nTerminé le 17.09.2026.");
+  // Changed with the draft.
+  cmd(d, "finance.update", { ...payload(), id: inv.id, kind: "invoices", project: "p-sum", workSummary: "Rénovation complète de la cuisine, avril 2026." });
+  assert.equal(inv.workSummary, "Rénovation complète de la cuisine, avril 2026.");
+  // A draft edited without the field keeps it.
+  cmd(d, "finance.update", { ...payload(), id: inv.id, kind: "invoices", project: "p-sum" });
+  assert.equal(inv.workSummary, "Rénovation complète de la cuisine, avril 2026.");
+  const withSummary = await renderPDF(inv, "invoices", d.companies.find((c) => c.id === "home"), d.clients[0]);
+  // Emptied: removed, and the PDF is shorter.
+  cmd(d, "finance.update", { ...payload(), id: inv.id, kind: "invoices", project: "p-sum", workSummary: "  " });
+  assert.equal(inv.workSummary, undefined);
+  const without = await renderPDF(inv, "invoices", d.companies.find((c) => c.id === "home"), d.clients[0]);
+  assert.ok(without.length < withSummary.length);
+  // Once issued, the invoice no longer changes.
+  cmd(d, "invoice.issue", { id: inv.id });
+  assert.throws(() => cmd(d, "finance.update", { ...payload(), id: inv.id, kind: "invoices", workSummary: "x" }), /brouillon/);
+});
