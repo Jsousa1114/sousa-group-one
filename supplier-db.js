@@ -20,6 +20,13 @@ function ensureSchema(db) {
           source TEXT NOT NULL, imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           imported_by INTEGER NOT NULL, PRIMARY KEY(company,vendor))`);
         await db.query("ALTER TABLE supplier_catalogs ADD COLUMN IF NOT EXISTS article_count INTEGER");
+        await db.query("ALTER TABLE supplier_catalogs ADD COLUMN IF NOT EXISTS last_changes JSONB");
+        // What changed at each new import of a catalogue: prices per unit, before and after.
+        await db.query(`CREATE TABLE IF NOT EXISTS supplier_price_changes (
+          company TEXT NOT NULL, vendor TEXT NOT NULL, import_id TEXT NOT NULL, reference TEXT NOT NULL,
+          designation TEXT NOT NULL, unite TEXT NOT NULL, old_price DOUBLE PRECISION NOT NULL, new_price DOUBLE PRECISION NOT NULL,
+          changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+        await db.query("CREATE INDEX IF NOT EXISTS supplier_price_changes_import ON supplier_price_changes(company, vendor, import_id)");
         // import_id '' = the catalogue in use; another value = an import still arriving.
         await db.query(`CREATE TABLE IF NOT EXISTS supplier_articles (
           company TEXT NOT NULL, vendor TEXT NOT NULL, import_id TEXT NOT NULL DEFAULT '', reference TEXT NOT NULL,
@@ -113,6 +120,7 @@ function normalizeArticle(raw, vendor, day = today()) {
   return { article };
 }
 const asArticle = (r) => ({
+  company: r.company,
   reference: r.reference,
   designation: r.designation,
   ean: r.ean,
@@ -262,17 +270,60 @@ async function finishImport(db, { company, importId, user }) {
   return transaction(db, async (client) => {
     const staged = (await client.query("SELECT COUNT(*)::int AS n FROM supplier_articles WHERE company=$1 AND vendor=$2 AND import_id=$3", [company, imp.vendor, imp.id])).rows[0].n;
     if (!staged) D.fail("Aucun article valide dans ce fichier : rien n’a été remplacé.");
+    // Price changes against the catalogue in use (price per unit, so « pour 100 » compares).
+    const before = (await client.query("SELECT COUNT(*)::int AS n FROM supplier_articles WHERE company=$1 AND vendor=$2 AND import_id=''", [company, imp.vendor])).rows[0].n;
+    let changes = null;
+    if (before) {
+      await client.query(
+        `INSERT INTO supplier_price_changes(company,vendor,import_id,reference,designation,unite,old_price,new_price)
+         SELECT n.company, n.vendor, $3, n.reference, n.designation, n.unite, o.prix_chf_ht / o.prix_pour, n.prix_chf_ht / n.prix_pour
+         FROM supplier_articles n JOIN supplier_articles o ON o.company=n.company AND o.vendor=n.vendor AND o.reference=n.reference AND o.import_id=''
+         WHERE n.company=$1 AND n.vendor=$2 AND n.import_id=$3 AND ABS(o.prix_chf_ht / o.prix_pour - n.prix_chf_ht / n.prix_pour) >= 0.00005`,
+        [company, imp.vendor, imp.id],
+      );
+      const c = (
+        await client.query(
+          `SELECT COUNT(*) FILTER (WHERE new_price > old_price)::int AS up, COUNT(*) FILTER (WHERE new_price < old_price)::int AS down
+           FROM supplier_price_changes WHERE company=$1 AND vendor=$2 AND import_id=$3`,
+          [company, imp.vendor, imp.id],
+        )
+      ).rows[0];
+      const added = (
+        await client.query(
+          "SELECT COUNT(*)::int AS n FROM supplier_articles n WHERE n.company=$1 AND n.vendor=$2 AND n.import_id=$3 AND NOT EXISTS (SELECT 1 FROM supplier_articles o WHERE o.company=n.company AND o.vendor=n.vendor AND o.reference=n.reference AND o.import_id='')",
+          [company, imp.vendor, imp.id],
+        )
+      ).rows[0].n;
+      changes = { importId: imp.id, at: new Date().toISOString(), up: c.up, down: c.down, added, removed: before - (staged - added) };
+      await client.query("DELETE FROM supplier_price_changes WHERE changed_at < NOW() - INTERVAL '400 days'");
+    }
     await client.query("DELETE FROM supplier_articles WHERE company=$1 AND vendor=$2 AND import_id=''", [company, imp.vendor]);
     await client.query("UPDATE supplier_articles SET import_id='' WHERE company=$1 AND vendor=$2 AND import_id=$3", [company, imp.vendor, imp.id]);
     const count = await summary(client, company, imp.vendor, imp.source, user.id);
+    await client.query("UPDATE supplier_catalogs SET last_changes=$3 WHERE company=$1 AND vendor=$2", [company, imp.vendor, changes ? JSON.stringify(changes) : null]);
     await client.query("DELETE FROM supplier_imports WHERE id=$1", [imp.id]);
     await client.query("INSERT INTO audit_logs(user_email,action,metadata) VALUES($1,$2,$3)", [
       user.email,
       "supplier.catalog.import",
       JSON.stringify({ company, vendor: imp.vendor, count, skipped: imp.skipped, source: imp.source }),
     ]);
-    return { count, skipped: imp.skipped };
+    return { count, skipped: imp.skipped, changes };
   });
+}
+// The articles whose price changed at the last import, biggest changes first.
+async function priceChanges(db, company, vendor) {
+  await ensureSchema(db);
+  const row = (await db.query("SELECT last_changes FROM supplier_catalogs WHERE company=$1 AND vendor=$2", [company, vendor])).rows[0];
+  const last = row?.last_changes;
+  if (!last?.importId) return { changes: null, rows: [] };
+  const rows = (
+    await db.query(
+      `SELECT reference,designation,unite,old_price,new_price FROM supplier_price_changes WHERE company=$1 AND vendor=$2 AND import_id=$3
+       ORDER BY ABS(new_price - old_price) / NULLIF(old_price, 0) DESC NULLS LAST LIMIT 300`,
+      [company, vendor, last.importId],
+    )
+  ).rows.map((r) => ({ ...r, old_price: Number(r.old_price), new_price: Number(r.new_price) }));
+  return { changes: last, rows };
 }
 async function cancelImport(db, { company, importId }) {
   const imp = await openImport(db, company, importId);
@@ -320,17 +371,25 @@ async function removeNoted(db, { company, store, reference, userId }) {
 }
 
 // ---- Reading ----
-const ROW = `vendor,${COLUMNS.split(",").filter((c) => c !== "vendor").join(",")}`;
+const ROW = `company,vendor,${COLUMNS.split(",").filter((c) => c !== "vendor").join(",")}`;
+const list = (company) => (Array.isArray(company) ? company : [company]);
 async function catalogs(db, company) {
   await migrateLegacy(db);
-  return (await db.query("SELECT vendor,source,imported_at,COALESCE(article_count,0) AS count FROM supplier_catalogs WHERE company=$1 ORDER BY vendor", [company])).rows.map((x) => ({
+  return (await db.query("SELECT company,vendor,source,imported_at,COALESCE(article_count,0) AS count,last_changes FROM supplier_catalogs WHERE company = ANY($1::text[]) ORDER BY vendor, company", [list(company)])).rows.map((x) => ({
+    company: x.company,
     vendor: x.vendor,
+    lastChanges: x.last_changes || null,
     count: Number(x.count),
     source: x.source,
     importedAt: x.imported_at,
   }));
 }
-const withSource = (rows, sources) => rows.map((r) => ({ vendor: r.vendor, source: sources.get(r.vendor)?.source || "", imported_at: sources.get(r.vendor)?.importedAt || null, article: asArticle(r) }));
+// sources: catalogues by « company|vendor ».
+const withSource = (rows, sources) =>
+  rows.map((r) => {
+    const s = sources.get(r.company + "|" + r.vendor);
+    return { vendor: r.vendor, source: s?.source || "", imported_at: s?.importedAt || null, article: asArticle(r) };
+  });
 const terms = (text) =>
   normalize(text)
     .split(/\s+/)
@@ -339,8 +398,8 @@ const terms = (text) =>
 // Articles that may answer a search: all the words (of the request or of its reformulations),
 // else words that start the same way (typos, plurals). The ranking is done afterwards.
 async function candidates(db, company, { q, alternatives = [], vendor = "" }) {
-  const base = ["company=$1", "import_id=''"],
-    params = [company];
+  const base = ["company = ANY($1::text[])", "import_id=''"],
+    params = [list(company)];
   if (vendor) {
     params.push(vendor);
     base.push(`vendor=$${params.length}`);
@@ -348,7 +407,7 @@ async function candidates(db, company, { q, alternatives = [], vendor = "" }) {
   const found = new Map();
   const run = async (extra, values, limit) => {
     const rows = (await db.query(`SELECT ${ROW} FROM supplier_articles WHERE ${[...base, extra].join(" AND ")} LIMIT ${limit}`, [...params, ...values])).rows;
-    for (const r of rows) found.set(r.vendor + "|" + r.reference, r);
+    for (const r of rows) found.set(r.company + "|" + r.vendor + "|" + r.reference, r);
   };
   const exact = String(q || "").trim();
   if (exact) {
@@ -371,29 +430,29 @@ async function siblings(db, company, rows) {
     enrs = [...new Set(rows.map((r) => r.numero_e).filter(Boolean))];
   if (!eans.length && !enrs.length) return [];
   return (
-    await db.query(`SELECT ${ROW} FROM supplier_articles WHERE company=$1 AND import_id='' AND (ean = ANY($2::text[]) OR numero_e = ANY($3::text[])) LIMIT 2000`, [company, eans, enrs])
+    await db.query(`SELECT ${ROW} FROM supplier_articles WHERE company = ANY($1::text[]) AND import_id='' AND (ean = ANY($2::text[]) OR numero_e = ANY($3::text[])) LIMIT 2000`, [list(company), eans, enrs])
   ).rows;
 }
 async function page(db, company, { vendor = "", offset = 0, size = 200 }) {
-  const params = [company];
-  let where = "company=$1 AND import_id=''";
+  const params = [list(company)];
+  let where = "company = ANY($1::text[]) AND import_id=''";
   if (vendor) {
     params.push(vendor);
     where += " AND vendor=$2";
   }
   const total = (await db.query(`SELECT COUNT(*)::int AS n FROM supplier_articles WHERE ${where}`, params)).rows[0].n;
-  const rows = (await db.query(`SELECT ${ROW} FROM supplier_articles WHERE ${where} ORDER BY vendor, position, reference LIMIT ${size} OFFSET ${Number(offset) || 0}`, params)).rows;
+  const rows = (await db.query(`SELECT ${ROW} FROM supplier_articles WHERE ${where} ORDER BY vendor, company, position, reference LIMIT ${size} OFFSET ${Number(offset) || 0}`, params)).rows;
   return { total, rows };
 }
 // For the assistant's quotes: purchase prices of articles whose text contains these words.
 async function hintRows(db, company, words, limit = 2000) {
   await migrateLegacy(db);
-  const list = words.map((w) => normalize(w)).filter((w) => w.length >= 3).slice(0, 12);
-  if (!list.length) return [];
+  const terms = words.map((w) => normalize(w)).filter((w) => w.length >= 3).slice(0, 12);
+  if (!terms.length) return [];
   return (
-    await db.query(`SELECT vendor,reference,designation,unite,prix_chf_ht,prix_pour FROM supplier_articles WHERE company=$1 AND import_id='' AND search LIKE ANY($2::text[]) LIMIT ${Number(limit)}`, [
-      company,
-      list.map((w) => `%${w}%`),
+    await db.query(`SELECT vendor,reference,designation,unite,prix_chf_ht,prix_pour FROM supplier_articles WHERE company = ANY($1::text[]) AND import_id='' AND search LIKE ANY($2::text[]) LIMIT ${Number(limit)}`, [
+      list(company),
+      terms.map((w) => `%${w}%`),
     ])
   ).rows;
 }
@@ -409,6 +468,7 @@ module.exports = {
   addRows,
   finishImport,
   cancelImport,
+  priceChanges,
   notePrice,
   removeNoted,
   catalogs,

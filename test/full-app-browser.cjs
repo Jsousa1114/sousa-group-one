@@ -89,9 +89,13 @@ async function visitAll(page, expectedPages, mobile=false){
     const adminPages=["dashboard","companies","employees","time","planning","absences","projects","clients","quotes","invoices","payments","expenses","inventory","suppliers","vehicles","tools","maintenance","documents","messages","reports","pilotage","audit","settings"];
     await visitAll(admin.page,adminPages,false);
     await openPage(admin.page,"suppliers");
-    await admin.page.locator('.supplier-vendor').first().waitFor();
+    await admin.page.locator('.supplier-vendor').first().waitFor({state:'attached'});
     assert.equal(await admin.page.locator('.supplier-vendor').count(),3);
+    // The search comes first.
+    assert.ok(await admin.page.locator('#supplierSearch [name="q"]').isVisible());
     await admin.page.locator('#supplierCompany').selectOption('home');
+    // Catalogues have their own tab; the search tab comes first.
+    await admin.page.locator('[data-sp-tab="catalogs"]').click();
     await admin.page.locator('[data-import="em"]').waitFor();
     await admin.page.locator('#supplierEnable').click();
     await admin.page.waitForFunction(() => window.SGOChatCore.getState().suppliers.some(x => x.catalogVendor === 'em'));
@@ -105,6 +109,7 @@ async function visitAll(page, expectedPages, mobile=false){
       await admin.page.locator('#supplierConfirm').click();
       await admin.page.locator('#supplierImportForm').waitFor({state:'detached'});
     }
+    await admin.page.locator('[data-sp-tab="search"]').click();
     await admin.page.locator('#supplierSearch [name="vendor"]').selectOption('');
     await admin.page.locator('#supplierSearch [type="submit"]').click();
     await admin.page.locator('.supplier-best').waitFor();

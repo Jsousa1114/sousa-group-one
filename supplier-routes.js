@@ -10,7 +10,7 @@ const {
   validateRows,
   compare,
 } = require("./supplier-catalog");
-const { rankRows, interpret } = require("./supplier-search");
+const { rankRows, interpret, score } = require("./supplier-search");
 const S = require("./supplier-db");
 const { STORES } = require("./supplier-catalog");
 const ensureSchema = S.ensureSchema;
@@ -37,6 +37,15 @@ function routes(db) {
       D.fail("Sélectionnez une entreprise autorisée.", 403);
     return id;
   }
+  // For reading: one company, or « all » = every company of this account.
+  async function companies(req) {
+    const id = String(req.query.company || "");
+    if (id !== "all") return { list: [await company(req)], data: (await loadState(db)).data };
+    const { data } = await loadState(db);
+    const list = data.companies.filter((x) => x.id !== "group" && D.inCompany(req.user, x.id)).map((x) => x.id);
+    if (!list.length) D.fail("Aucune entreprise autorisée.", 403);
+    return { list, data };
+  }
   const editor = (req) => {
     if (!D.privileged(req.user, D.OPS))
       D.fail("Modification fournisseurs non autorisée.", 403);
@@ -60,7 +69,7 @@ function routes(db) {
   r.get(
     "/catalog",
     wrap(async (req, res) => {
-      const c = await company(req),
+      const { list: c, data } = await companies(req),
         quantity = Number(req.query.quantity || 1);
       if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1e7)
         D.fail("Quantité invalide.");
@@ -74,12 +83,12 @@ function routes(db) {
       const offset = Number(req.query.offset || 0);
       if (!Number.isSafeInteger(offset) || offset < 0) D.fail("Page invalide.");
       const catalogs = await S.catalogs(db, c);
-      const sources = new Map(catalogs.map((x) => [x.vendor, x]));
+      const sources = new Map(catalogs.map((x) => [x.company + "|" + x.vendor, x]));
       let search = { mode: "local", alternatives: [] },
         groups,
         total;
       if (q) {
-        search = await interpret(q, `${req.user.id}:${c}`);
+        search = await interpret(q, `${req.user.id}:${c.join(",")}`);
         const rows = S.withSource(
           await S.candidates(db, c, { q, alternatives: search.alternatives, vendor }),
           sources,
@@ -87,16 +96,14 @@ function routes(db) {
         const ranked = rankRows(rows, q, search.alternatives).slice(0, 800);
         const matching = ranked.map((x) => x.row);
         // Compare whole identities, so a supplier-specific reference still finds competing offers.
-        const all = new Map(
-          matching.map((x) => [x.vendor + "|" + x.article.reference, x]),
-        );
+        const key = (x) => x.article.company + "|" + x.vendor + "|" + x.article.reference;
+        const all = new Map(matching.map((x) => [key(x), x]));
         if (!vendor)
           for (const x of S.withSource(
             await S.siblings(db, c, matching.map((m) => m.article)),
             sources,
           ))
-            if (!all.has(x.vendor + "|" + x.article.reference))
-              all.set(x.vendor + "|" + x.article.reference, x);
+            if (!all.has(key(x))) all.set(key(x), x);
         groups = compare([...all.values()], quantity);
         const rankByReference = new Map(
           ranked.map((x) => [
@@ -120,8 +127,20 @@ function routes(db) {
         total = out.total;
         groups = compare(S.withSource(out.rows, sources), quantity);
       }
+      // Matching articles of the company's own stock (« Matériel »), with their prices.
+      const stock = q
+        ? (data.inventory || [])
+            .filter((x) => !x.deletedAt && c.includes(x.company))
+            .map((x) => ({ x, s: score({ reference: x.sku || "", designation: x.name || "", ean: x.ean || "", numero_e: "" }, q) }))
+            .filter((r) => r.s > 0)
+            .sort((a, b) => b.s - a.s)
+            .slice(0, 12)
+            .map(({ x }) => ({ id: x.id, company: x.company, sku: x.sku || "", name: x.name || "", stock: Number(x.stock) || 0, min: Number(x.min) || 0, unit: x.unit || "", buy: Number(x.buy) || 0, sell: Number(x.sell) || 0 }))
+        : [];
       res.json({
         search,
+        stock,
+        companies: c,
         vendors: VENDORS,
         stores: STORES,
         catalogs,
@@ -209,6 +228,16 @@ function routes(db) {
       editor(req);
       const c = await company(req);
       res.json(await S.cancelImport(db, { company: c, importId: req.body.importId }));
+    }),
+  );
+  // The articles whose price changed at the last import of a catalogue.
+  r.get(
+    "/price-changes",
+    wrap(async (req, res) => {
+      const c = await company(req);
+      const vendor = String(req.query.vendor || "");
+      if (!VENDORS.some((x) => x.id === vendor)) D.fail("Fournisseur inconnu.");
+      res.json(await S.priceChanges(db, c, vendor));
     }),
   );
   // A price seen in a store (OBI, Hornbach, Digitec, Galaxus).
