@@ -163,7 +163,10 @@ function renderRepairPDF({ project, requester, issuer, technicians = [], signatu
   const paper = !signature;
   section("Problème signalé", r.problem);
   section("Travail effectué", r.work, paper ? 4 : 1);
-  section("Matériel utilisé", r.materials, paper ? 2 : 0);
+  // The material recorded (from the stock or bought), then what was written by hand.
+  const qty = (n) => Number(n).toLocaleString("fr-CH", { maximumFractionDigits: 3 });
+  const used = [...(r.items || []).map((it) => `${qty(it.quantity)} ${it.unit || "pce"} — ${it.name}`), r.materials].filter((v) => String(v || "").trim()).join("\n");
+  section("Matériel utilisé", used, paper ? 2 : 0);
   section("Remarques / suite à donner", r.remarks, paper ? 1 : 0);
 
   // The signature.

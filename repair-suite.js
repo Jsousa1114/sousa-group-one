@@ -164,7 +164,8 @@
         </div>
         ${duration(r.arrival, r.departure) ? `<p class="muted rp-duration">Durée sur place : <b>${duration(r.arrival, r.departure)}</b></p>` : ""}
         ${area("work", "Travail effectué", r.work, 4, "Ce que vous avez constaté et réparé")}
-        ${area("materials", "Matériel utilisé", r.materials, 3, "Une ligne par article, ex. 1 disjoncteur 16 A")}
+        ${window.SGOStock ? window.SGOStock.repairItems(p) : ""}
+        ${area("materials", window.SGOStock ? "Autre matériel (texte libre)" : "Matériel utilisé", r.materials, 2, "Ce qui n’est ni dans le stock ni acheté, ex. petit matériel")}
         ${area("remarks", "Remarques / suite à donner", r.remarks, 2, "Ex. tableau vétuste, devis à faire…")}
         <details class="rp-more"><summary>Modifier le résident, l’appartement ou la référence</summary>
           <div class="rp-grid-2">${field("residentName", "Résident", r.residentName, 'maxlength="200"')}${field("residentPhone", "Téléphone du résident", r.residentPhone, 'type="tel" maxlength="40"')}</div>
@@ -207,7 +208,7 @@
           <p><b>${esc(p.address)}</b>${r.unit ? " · " + esc(r.unit) : ""}</p>
           <p class="muted">${esc(swissDate(r.date))}${r.arrival ? " · " + esc(r.arrival) + (r.departure ? "–" + esc(r.departure) : "") : ""}${d ? " · " + esc(d) : ""}</p>
           <p class="preserve-lines">${esc(r.work || "")}</p>
-          ${r.materials ? `<p class="muted preserve-lines">${esc(r.materials)}</p>` : ""}
+          ${(r.items || []).length || r.materials ? `<p class="muted preserve-lines">${esc([...(r.items || []).map((it) => `${Number(it.quantity).toLocaleString("fr-CH", { maximumFractionDigits: 3 })} ${it.unit || ""} — ${it.name}`), r.materials].filter(Boolean).join("\n"))}</p>` : ""}
         </div>
         <label>Nom de la personne qui signe<input name="signerName" required maxlength="200" autocomplete="off" value="${esc(r.residentName || r.signerName || "")}"></label>
         <div class="rp-pad"><canvas id="repairPad" aria-label="Zone de signature : signez avec le doigt"></canvas><span class="rp-pad-hint" aria-hidden="true">Signez ici avec le doigt</span></div>
@@ -398,5 +399,10 @@
     }
   });
 
-  window.SGORepair = { newForm, panel, signForm };
+  // The report as typed, saved before leaving it (to add material, for instance).
+  async function saveOpenReport() {
+    const form = document.getElementById("repairReport");
+    if (form) await saveReport(form);
+  }
+  window.SGORepair = { newForm, panel, signForm, saveOpenReport };
 })();

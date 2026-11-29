@@ -2491,6 +2491,7 @@ function genericPage(k) {
         ...(recordDeleteRoles[k] && can(recordDeleteRoles[k])
           ? [
               (k === "expenses" ? btn("Modifier", "expense-edit", r.id) + " " : "") +
+                (k === "inventory" ? btn("Gérer le stock", "asset-open", "inventory:" + r.id, "primary") + " " : "") +
                 deleteRecordButton(k, r),
             ]
           : []),
@@ -3324,7 +3325,7 @@ function projectAddBar(id, view = "") {
   const item = (label, icon, action) => `<button type="button" class="pj-add-btn" data-action="${action}" data-id="${esc(id)}"${back}>${uiIcon(icon)}<span>${label}</span></button>`;
   return profile.role === "client"
     ? ""
-    : `<section class="pj-add" aria-label="Ajouter au chantier"><span class="pj-add-title">${uiIcon("plus")} Ajouter au chantier</span><div class="pj-add-buttons">${item("Photos", "camera", "project-photos")}${item("Document", "file", "project-docs")}${can(createRoles.expenses) ? item("Achat", "receipt", "project-purchase") : ""}</div></section>`;
+    : `<section class="pj-add" aria-label="Ajouter au chantier"><span class="pj-add-title">${uiIcon("plus")} Ajouter au chantier</span><div class="pj-add-buttons">${item("Photos", "camera", "project-photos")}${item("Document", "file", "project-docs")}${window.SGOStock && can([...ops, "accounting", "employee"]) ? item("Matériel", "archive", "project-material") : ""}${can(createRoles.expenses) ? item("Achat", "receipt", "project-purchase") : ""}</div></section>`;
 }
 function projectFilesForm(id, kind = "photos", view = "") {
   const p = find("projects", id);
@@ -3385,8 +3386,8 @@ function assetModal(k, id) {
       ? [
           ["Référence", r.sku],
           ["Catégorie", r.category],
-          ["En stock", `${r.stock ?? 0} ${r.unit || ""}`],
-          ["Minimum", r.min ? `${r.min} ${r.unit || ""}` : ""],
+          // Shown above with its buttons when the stock tools are there.
+          ...(window.SGOStock ? [] : [["En stock", `${r.stock ?? 0} ${r.unit || ""}`], ["Minimum", r.min ? `${r.min} ${r.unit || ""}` : ""]]),
           ...(profile.stock_prices ? [["Prix d’achat", money(r.buy), true], ["Prix de vente", money(r.sell), true], ["Valeur du stock", money(stockValue(r)), true]] : []),
         ]
       : k === "tools"
@@ -3395,6 +3396,7 @@ function assetModal(k, id) {
   modal(
     assetTitle(k, r),
     `<div class="pj-sheet asset-sheet" data-asset="${esc(k + ":" + id)}">
+      ${k === "inventory" && window.SGOStock ? window.SGOStock.block(r) : ""}
       <dl class="asset-facts">${facts
         .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== "")
         .map(([label, v, amount]) => `<div><dt>${esc(label)}</dt><dd>${amount ? v : esc(v)}</dd></div>`)
@@ -3422,6 +3424,7 @@ function assetModal(k, id) {
       }
     </div>`,
   );
+  if (k === "inventory") window.SGOStock?.loadHistory(id);
 }
 function assetFilesForm(k, id) {
   const r = find(k, id);
@@ -4518,6 +4521,8 @@ document.addEventListener("click", async (e) => {
       expenseForm(id, b.dataset.project ? { returnProject: b.dataset.project, returnView: b.dataset.return } : {});
     } else if (a === "project-photos" || a === "project-docs") {
       projectFilesForm(id, a === "project-photos" ? "photos" : "documents", b.dataset.return || "");
+    } else if (a === "project-material") {
+      window.SGOStock?.materialForm(id, b.dataset.return || "");
     } else if (a === "project-purchase") {
       expenseForm(null, { project: id, returnProject: id, returnView: b.dataset.return || "" });
     } else if (a === "photo-open") {
@@ -5239,6 +5244,7 @@ window.addEventListener("online", () => {
     .finally(() => refresh().catch(() => {}));
 });
 window.SGOChatCore = {
+  assetModal,
   updateBadges,
   badge,
   projectAddBar,
