@@ -565,7 +565,7 @@ function routes(db) {
       res.json({
         users: (
           await db.query(
-            "SELECT id,email,name,role,company,employee_id,client_id,disabled FROM users WHERE deleted_at IS NULL ORDER BY id",
+            "SELECT id,email,name,role,company,employee_id,client_id,disabled,last_login_at FROM users WHERE deleted_at IS NULL ORDER BY id",
           )
         ).rows,
       });
@@ -815,6 +815,32 @@ function routes(db) {
               [req.body.payload.id],
             );
             return { id: req.body.payload.id };
+          },
+        ),
+      );
+    }),
+  );
+  // A disabled account opened again (its password is kept; sessions start afresh).
+  r.post(
+    "/users/enable",
+    wrap(async (req, res) => {
+      if (req.user.role !== "admin" || req.user.company !== "group")
+        D.fail("Accès refusé.", 403);
+      res.json(
+        await mutate(
+          db,
+          req.user,
+          { ...req.body, action: "Compte réactivé" },
+          async (c) => {
+            const target = (
+              await c.query("SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL", [req.body.payload?.id])
+            ).rows[0];
+            if (!target) D.fail("Compte introuvable.", 404);
+            await c.query(
+              "UPDATE users SET disabled=false,session_version=session_version+1 WHERE id=$1 AND deleted_at IS NULL",
+              [target.id],
+            );
+            return { id: target.id };
           },
         ),
       );

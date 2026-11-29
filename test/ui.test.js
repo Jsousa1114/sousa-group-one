@@ -124,7 +124,8 @@ const SECTION_OF = {
   planning: "team", time: "team", absences: "team", employees: "team",
   quotes: "money", invoices: "money", payments: "money", expenses: "money",
   inventory: "stock", tools: "stock", vehicles: "stock", suppliers: "stock",
-  pro: "manage", pilotage: "manage", reports: "manage", companies: "manage", advanced: "manage", audit: "manage", settings: "manage",
+  pro: "manage", pilotage: "manage", reports: "manage", advanced: "manage", settings: "manage",
+  companies: "admin", users: "admin", audit: "admin",
 };
 function click(h, selector) {
   const d = h.w.document;

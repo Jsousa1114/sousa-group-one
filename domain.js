@@ -726,6 +726,38 @@ function cleanIban(v) {
     .replace(/[\s\u00ad\u200b-\u200f\u2060\ufeff.\-_/]/g, "");
 }
 // What is wrong with an IBAN, in plain words ("" when it is fine).
+// A company's details (address, phone, e-mail, website, VAT number, IBAN and invoicing
+// defaults), merged into what it already has: a field left out is kept.
+const COMPANY_FIELDS = { street: "Rue", buildingNumber: "Numéro", zip: "Code postal", city: "Ville", vatNumber: "Numéro TVA" };
+function companyBilling(co, p) {
+  const b = { ...(co.billing || {}) };
+  for (const [key, label] of Object.entries(COMPANY_FIELDS))
+    if (p[key] !== undefined) b[key] = text(p[key], label, 200, true);
+  if (p.country !== undefined) b.country = text(p.country || "CH", "Pays", 2).toUpperCase();
+  if (p.email !== undefined) {
+    b.email = text(String(p.email ?? "").trim(), "E-mail", 200, true);
+    if (b.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)) fail("L’e-mail de l’entreprise est invalide.");
+  }
+  if (p.phone !== undefined) {
+    b.phone = text(String(p.phone ?? "").trim(), "Téléphone", 40, true);
+    if (b.phone && !/^\+?[\d\s().\/-]{6,}$/.test(b.phone)) fail("Le numéro de téléphone de l’entreprise est invalide.");
+  }
+  if (p.website !== undefined) {
+    let w = text(String(p.website ?? "").trim(), "Site internet", 200, true);
+    if (w && !/^https?:\/\//i.test(w)) w = "https://" + w;
+    if (w && !/^https?:\/\/[^\s/.]+(\.[^\s/.]+)+(\/\S*)?$/i.test(w)) fail("L’adresse du site internet est invalide.");
+    b.website = w;
+  }
+  if (p.iban !== undefined) {
+    b.iban = cleanIban(p.iban);
+    const problem = ibanProblem(b.iban);
+    if (problem) fail(problem);
+  }
+  if (p.paymentDays !== undefined && String(p.paymentDays).trim() !== "") b.paymentDays = num(p.paymentDays, "Délai", 0, 365);
+  if (p.defaultMessage !== undefined) b.defaultMessage = text(p.defaultMessage, "Message", 5000, true);
+  if (p.defaultTerms !== undefined) b.defaultTerms = text(p.defaultTerms, "Conditions", 5000, true);
+  return b;
+}
 function ibanProblem(iban) {
   if (!iban) return "";
   if (!/^[A-Z]{2}/.test(iban)) return "Un IBAN commence par deux lettres : CH pour un compte suisse.";
@@ -1711,25 +1743,17 @@ function applyCommand(
   } else if (action === "finance.settings") {
     const co = ref(d, "companies", company(d, u, p.company));
     if (!privileged(u, FIN)) fail("Accès refusé.", 403);
-    const settings = {};
-    for (const key of [
-      "street",
-      "buildingNumber",
-      "zip",
-      "city",
-      "vatNumber",
-      "iban",
-      "email",
-    ])
-      settings[key] = text(p[key], key, 200, true);
-    settings.country = text(p.country || "CH", "Pays", 2).toUpperCase();
-    settings.iban = cleanIban(p.iban);
-    const problem = ibanProblem(settings.iban);
-    if (problem) fail(problem);
-    settings.defaultMessage = text(p.defaultMessage, "Message", 5000, true);
-    settings.defaultTerms = text(p.defaultTerms, "Conditions", 5000, true);
-    settings.paymentDays = num(p.paymentDays, "Délai", 0, 365);
-    co.billing = settings;
+    co.billing = companyBilling(co, { ...p, country: p.country || "CH", paymentDays: p.paymentDays ?? co.billing?.paymentDays ?? 30 });
+    result = co;
+  } else if (action === "company.update") {
+    // The full company record: its name and sector, and its details.
+    if (!privileged(u, STAFF)) fail("Accès refusé.", 403);
+    const co = ref(d, "companies", p.id);
+    if (co.id === "group" ? u.company !== "group" : !inCompany(u, co.id)) fail("Entreprise non autorisée.", 403);
+    co.name = text(p.name, "Nom", 120);
+    if (p.type !== undefined) co.type = text(p.type, "Secteur", 80, true);
+    co.billing = companyBilling(co, p);
+    co.updatedAt = now;
     result = co;
   } else if (action === "finance.update" || action === "finance.duplicate") {
     const k = p.kind;
@@ -2146,6 +2170,7 @@ module.exports = {
   normalize,
   viewState,
   canContact,
+  companyBilling,
   clientContactIds,
   canDocument,
   canProject,
