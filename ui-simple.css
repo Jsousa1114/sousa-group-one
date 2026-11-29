@@ -575,3 +575,94 @@ body:not(.light) .doc-note.ok { color: #9be2ba; }
   .doc-actions-main .btn, .doc-actions-tools .btn { flex: 1 1 100%; }
   .doc-totals { width: 100%; }
 }
+
+/* ----- The client's space: their contact, what waits for them, projects and documents ----- */
+.cs-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; align-items: start; margin-bottom: 22px; }
+.cs-lead { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 14px; align-items: center; }
+.cs-lead .cs-avatar { width: 52px; height: 52px; font-size: 1.2rem; }
+.cs-lead-text { display: grid; gap: 2px; min-width: 0; }
+.cs-lead-text b { font-size: 1.1rem; overflow-wrap: anywhere; }
+.cs-lead-text small { color: var(--muted); }
+.cs-label { color: var(--muted); font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.cs-lead-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.cs-lead-actions .btn, .cs-help-actions .btn, .client-chat-empty-links .btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: 0; }
+.cs-lead-actions .btn .ui-icon, .cs-help-actions .btn .ui-icon, .client-chat-empty-links .btn .ui-icon { width: 18px; height: 18px; flex: none; }
+.cs-lead-actions .btn span, .client-chat-empty-links .btn span { overflow-wrap: anywhere; }
+.cs-todo { margin: 0; }
+.cs-todo-side { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cs-section { margin-bottom: 22px; }
+.cs-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cs-section-head .home-title { margin-bottom: 12px; }
+.cs-section-head .btn { margin: 0 0 12px; }
+.cs-projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+.cs-project { display: grid; gap: 10px; align-content: start; margin: 0; }
+.cs-project-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.cs-project-head b { font-size: 1.05rem; overflow-wrap: anywhere; }
+.cs-project-head .status { flex: none; }
+.cs-project-place { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.cs-project-place .ui-icon { width: 16px; height: 16px; flex: none; margin-top: 3px; }
+.cs-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.cs-progress progress { width: 100%; height: 8px; }
+.cs-progress span { font-weight: 700; font-variant-numeric: tabular-nums; }
+.cs-project > .btn { justify-self: start; margin: 0; }
+.cs-docs-card { padding: 6px 0; }
+.cs-docs { list-style: none; margin: 0; padding: 0; }
+.cs-docs li + li { border-top: 1px solid var(--border); }
+.cs-doc { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; padding: 12px 16px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.cs-doc:hover { background: var(--soft, var(--panel2)); }
+.cs-doc-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--panel2); color: var(--muted); }
+.cs-doc-icon .nav-icon { width: 20px; height: 20px; }
+.cs-doc-main { display: grid; gap: 2px; min-width: 0; }
+.cs-doc-main b { font-weight: 600; overflow-wrap: anywhere; }
+.cs-doc-main small { color: var(--muted); }
+.cs-doc-side { display: grid; justify-items: end; gap: 4px; }
+.cs-doc-side b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cs-help { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 22px; }
+.cs-help .home-title { margin-bottom: 4px; }
+.cs-help p { margin: 0; max-width: 60ch; }
+.cs-help-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cs-extra { margin-top: 0; }
+/* « Mon espace client » */
+.cs-space { display: grid; gap: 16px; }
+.cs-space .cs-top { margin-bottom: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cs-me { margin: 0; }
+.cs-me h2 { margin: 4px 0 6px; font-size: 1.25rem; overflow-wrap: anywhere; }
+.cs-me p { margin: 0; overflow-wrap: anywhere; }
+.cs-me small { display: block; margin-top: 8px; }
+.cs-block { margin: 0; }
+.cs-block-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.cs-block-head h3 { margin: 0; font-size: 1.05rem; }
+.cs-block-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cs-block-actions .btn { margin: 0; min-height: 44px; }
+.cs-rows { list-style: none; margin: 0; padding: 0; }
+.cs-rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.cs-rows li:first-child { border-top: 0; }
+.cs-row-main { display: grid; gap: 2px; min-width: 0; flex: 1 1 220px; }
+.cs-row-main b { overflow-wrap: anywhere; }
+.cs-row-main small { color: var(--muted); overflow-wrap: anywhere; }
+.cs-rows .btn { margin: 0; }
+#content .cs-past, #modalBody .cs-past { margin: 8px 0 0; padding: 0; border: 0; }
+.cs-past summary { cursor: pointer; color: var(--muted); font-weight: 600; padding: 6px 0; }
+.cs-ics { margin: 10px 0 0; font-size: .9rem; }
+/* A client without anyone to write to yet. */
+.client-chat-empty { display: grid; justify-items: center; gap: 8px; max-width: 560px; margin: 24px auto; padding: 28px 22px; text-align: center; }
+.client-chat-empty h3 { margin: 0; }
+.client-chat-empty p { margin: 0; }
+.client-chat-empty-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--panel2); color: var(--muted); }
+.client-chat-empty-icon .ui-icon { width: 26px; height: 26px; }
+.client-chat-empty-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+/* A client has one company: its name instead of a workspace selector. */
+.company-box.single-company select { display: none; }
+.company-box.single-company label { font-size: .95rem; font-weight: 700; color: var(--text); }
+@media (max-width: 760px) {
+  .cs-top, .cs-space .cs-top { grid-template-columns: 1fr; gap: 12px; margin-bottom: 16px; }
+  .cs-lead-actions .btn, .cs-help-actions .btn, .cs-block-actions .btn { flex: 1 1 100%; justify-content: center; }
+  .cs-doc { padding: 12px; gap: 10px; }
+  .cs-todo .home-todo-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; }
+  .cs-todo .home-todo-icon { grid-row: 1 / span 2; }
+  .cs-todo .home-todo-text { grid-column: 2; }
+  .cs-todo .cs-todo-side { grid-column: 2; grid-row: 2; }
+  .cs-todo .home-todo-go { grid-column: 3; grid-row: 1 / span 2; }
+  .cs-doc-icon { width: 34px; height: 34px; }
+  .cs-help { display: grid; }
+}

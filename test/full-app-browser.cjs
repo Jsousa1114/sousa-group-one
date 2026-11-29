@@ -27,7 +27,9 @@ async function seed(){
   const d=emptyState();
   d.employees=[{id:"e1",name:"Audit Employee",job:"Technicien",email:"audit-employee@test.invalid",phone:"+41 76 111 22 33",company:"home",companies:["home"],vacation:20,activity:100,status:"Actif"}];
   d.clients=[{id:"c1",name:"Audit Client",email:"audit-client@test.invalid",phone:"+41 79 111 22 33",city:"Lausanne",company:"home"}];
-  d.projects=[{id:"P-2026-001",title:"Chantier audit",clientId:"c1",company:"home",team:["e1"],status:"En cours",progress:35,budget:12000,cost:3500}];
+  // The admin handles this client's file (prepared the project): the client can write to them.
+  const adminId=(await db.query("SELECT id FROM users WHERE email='audit-admin@test.invalid'")).rows[0].id;
+  d.projects=[{id:"P-2026-001",title:"Chantier audit",clientId:"c1",company:"home",team:["e1"],status:"En cours",progress:35,budget:12000,cost:3500,createdBy:adminId}];
   d.time=[{id:"t1",employeeId:"e1",project:"P-2026-001",date:"2026-09-26",start:"08:00",end:"16:00",hours:8,status:"Validée"}];
   d.planning=[{id:"pl1",employeeId:"e1",project:"P-2026-001",date:"2026-09-28",start:"08:00",end:"17:00",location:"Lausanne",company:"home"}];
   d.absences=[{id:"a1",employeeId:"e1",type:"Vacances",from:"2026-10-05",to:"2026-10-06",days:2,status:"En attente"}];

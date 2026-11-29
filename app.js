@@ -394,7 +394,7 @@ let goPending = "";
 const STATUS_TONE = {
   ok: ["Payée", "Payé", "Accepté", "Acceptée", "Validée", "Validé", "Approuvée", "Approuvé", "Terminé", "Terminée", "Actif", "Active", "Signé", "Signée", "En service", "Livré", "Livrée", "Encaissé"],
   info: ["Émise", "Émis", "Envoyé", "Envoyée", "En cours", "Planifié", "Planifiée", "Ouvert", "Ouverte", "Confirmé", "Confirmée"],
-  warning: ["En attente", "Partiellement payée", "Partiel", "À valider", "Proposé", "Proposée", "En pause", "À relancer", "Pas encore client", "À faire signer"],
+  warning: ["À accepter", "À payer", "Demandé", "En attente", "Partiellement payée", "Partiel", "À valider", "Proposé", "Proposée", "En pause", "À relancer", "Pas encore client", "À faire signer"],
   danger: ["En retard", "Refusé", "Refusée", "Annulé", "Annulée", "Rejeté", "Rejetée", "Hors service", "Expiré", "Expirée", "Bloqué", "Bloquée", "Échec"],
 };
 const statusTone = (s) => Object.keys(STATUS_TONE).find((k) => STATUS_TONE[k].includes(String(s ?? "").trim())) || "neutral";
@@ -952,10 +952,18 @@ function render() {
       .map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`)
       .join("");
   $("companyFilter").value = company;
+  // A client has one company: its name, not a workspace selector.
+  const companyBox = document.querySelector(".company-box");
+  if (companyBox) {
+    const single = profile.role === "client";
+    companyBox.classList.toggle("single-company", single);
+    const label = companyBox.querySelector('label[for="companyFilter"]');
+    if (label) label.textContent = single ? clientCompany()?.name || "" : "Espace de travail";
+  }
   $("activeCompanyLogo").src = companyLogoPath(company || profile.company);
   $("activeCompanyLogo").alt =
     name("companies", company || profile.company) || "Sousa Group";
-  $("content").innerHTML = views[page] ? views[page]() : genericPage(page);
+  $("content").innerHTML = views[page] ? views[page]() : page === "maintenance" && profile.role === "client" ? clientMaintenanceView() : genericPage(page);
   if (page === "suppliers" && window.SGOSuppliers?.render)
     window.SGOSuppliers.render($("supplierCatalog")).catch((e) => notice(e.message));
   if (page === "mailbox") window.SGOWebmail?.render?.($("webmailRoot"));
@@ -1028,9 +1036,134 @@ function projectRows(list) {
 function sum(k, field) {
   return visible(k).reduce((n, r) => n + (Number(r[field]) || 0), 0);
 }
+// ----- The client's space -----
+// A client sees who handles their file, what waits for them, their projects and their documents,
+// in plain words, without the company's internal columns (client, CSV exports, values).
+const CLIENT_ROLE = { admin: "Direction", direction: "Direction", manager: "Responsable", accounting: "Comptabilité", hr: "Ressources humaines", employee: "Technicien" };
+function clientCompany() {
+  const list = (state.companies || []).filter((c) => c.id !== "group");
+  const own = find("clients", profile.client_id)?.company;
+  return list.find((c) => c.id === own) || list[0] || null;
+}
+function clientCompanyLinks(co = clientCompany()) {
+  const phone = co?.billing?.phone || co?.phone || "",
+    email = co?.billing?.email || co?.email || "";
+  return (
+    (phone ? `<a class="btn secondary" href="tel:${esc(phone.replace(/\s+/g, ""))}">${uiIcon("phone")}<span>${esc(phone)}</span></a>` : "") +
+    (email ? `<a class="btn secondary" href="mailto:${esc(email)}">${uiIcon("mail")}<span>${esc(email)}</span></a>` : "")
+  );
+}
+// The person in charge: who prepared the latest quote, invoice or project, else who last wrote.
+function clientLead() {
+  if (!contacts.length) return null;
+  const byId = (id) => contacts.find((c) => same(c.id, id));
+  const latest = [...visible("quotes"), ...visible("invoices"), ...visible("projects")]
+    .filter((r) => r.createdBy != null && byId(r.createdBy))
+    .sort((a, b) => String(b.createdAt || b.date || "").localeCompare(String(a.createdAt || a.date || "")))[0];
+  if (latest) return byId(latest.createdBy);
+  const lastMessage = (state.messages || [])
+    .filter((m) => !m.threadId && byId(m.senderId))
+    .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))[0];
+  return (lastMessage && byId(lastMessage.senderId)) || contacts[0];
+}
+function clientContactCard() {
+  const lead = clientLead(),
+    co = clientCompany(),
+    links = clientCompanyLinks(co);
+  if (lead)
+    return `<section class="card cs-lead" aria-label="Votre interlocuteur">${chatAvatar(lead, "cs-avatar")}<div class="cs-lead-text"><span class="cs-label">Votre interlocuteur</span><b>${esc(lead.name)}</b><small>${esc([CLIENT_ROLE[lead.role], co?.name].filter(Boolean).join(" · "))}</small></div><div class="cs-lead-actions"><button type="button" class="btn primary" data-action="client-write" data-id="${esc(lead.id)}">${uiIcon("message")}<span>Écrire</span></button>${links}</div></section>`;
+  if (!co) return "";
+  return `<section class="card cs-lead" aria-label="Nous joindre"><span class="chat-avatar chat-avatar-initial cs-avatar" aria-hidden="true">${esc(String(co.name || "?").slice(0, 1).toUpperCase())}</span><div class="cs-lead-text"><span class="cs-label">Votre entreprise</span><b>${esc(co.name)}</b><small>La personne qui s’occupe de votre dossier pourra vous écrire ici.</small></div>${links ? `<div class="cs-lead-actions">${links}</div>` : ""}</section>`;
+}
+const clientRemaining = (i) => Math.max(0, Math.round(((Number(i.amount) || 0) - (Number(i.paid) || 0)) * 100) / 100);
+function clientDocStatus(k, r) {
+  if (k === "quotes") return r.status === "Émise" ? (r.valid && r.valid < today() ? "Expiré" : "À accepter") : r.status;
+  if (r.status === "Annulée") return r.status;
+  if (clientRemaining(r) <= 0.004) return "Payée";
+  if (r.due && r.due < today()) return "En retard";
+  return Number(r.paid) > 0 ? "Partiellement payée" : "À payer";
+}
+function clientTodoItems() {
+  const items = [];
+  for (const q of visible("quotes").filter((q) => clientDocStatus("quotes", q) === "À accepter"))
+    items.push({ action: "quote", id: q.id, icon: "quotes", tone: "warn", title: "Devis à accepter", text: q.title || q.id, side: money(q.amount), detail: q.valid ? "Valable jusqu’au " + date(q.valid) : "" });
+  for (const i of visible("invoices").filter((i) => i.status !== "Brouillon" && ["À payer", "En retard", "Partiellement payée"].includes(clientDocStatus("invoices", i)))) {
+    const late = clientDocStatus("invoices", i) === "En retard";
+    items.push({ action: "invoice", id: i.id, icon: "invoices", tone: late ? "danger" : "info", title: late ? "Facture en retard" : "Facture à payer", text: i.title || i.id, side: money(clientRemaining(i)), detail: i.due ? (late ? "Échue le " : "À payer d’ici le ") + date(i.due) : "" });
+  }
+  return items;
+}
+function clientTodoHtml() {
+  const todo = clientTodoItems();
+  return `<section class="card home-todo cs-todo" aria-label="À faire"><h2 class="home-title">À faire</h2>${
+    todo.length
+      ? `<ul class="home-todo-list">${todo
+          .map((t) => `<li><button type="button" class="home-todo-item tone-${t.tone}" data-action="${t.action}" data-id="${esc(t.id)}"><span class="home-todo-icon">${navigationIcon(t.icon)}</span><span class="home-todo-text"><b>${esc(t.title)}</b><small>${esc([t.text, t.detail].filter(Boolean).join(" · "))}</small></span><span class="cs-todo-side">${esc(t.side)}</span><span class="home-todo-go" aria-hidden="true">›</span></button></li>`)
+          .join("")}</ul>`
+      : '<p class="home-empty">Rien à faire pour l’instant.</p>'
+  }</section>`;
+}
+function clientProjectCards(list) {
+  return `<div class="cs-projects">${list
+    .map((p) => {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(p.progress) || 0)));
+      const when = p.start ? (p.end && p.end !== p.start ? `Du ${date(p.start)} au ${date(p.end)}` : `Le ${date(p.start)}`) : "";
+      return `<article class="card cs-project"><div class="cs-project-head"><b>${esc(p.title || p.id)}</b>${badge(p.status)}</div>${p.address ? `<p class="cs-project-place">${uiIcon("pin")}<span>${esc(p.address)}</span></p>` : ""}<div class="cs-progress"><progress max="100" value="${pct}" aria-label="Avancement ${pct} %"></progress><span>${pct} %</span></div>${when ? `<small class="muted">${esc(when)}</small>` : ""}<button type="button" class="btn secondary" data-action="project" data-id="${esc(p.id)}">Voir le chantier</button></article>`;
+    })
+    .join("")}</div>`;
+}
+function clientDocRows(kinds, limit) {
+  const rows = kinds
+    .flatMap((k) => visible(k).filter((r) => r.status !== "Brouillon").map((r) => ({ k, r })))
+    .sort((a, b) => String(b.r.date || "").localeCompare(String(a.r.date || "")));
+  return rows
+    .slice(0, limit ?? rows.length)
+    .map(({ k, r }) => `<li><button type="button" class="cs-doc" data-action="${k === "quotes" ? "quote" : "invoice"}" data-id="${esc(r.id)}"><span class="cs-doc-icon">${navigationIcon(k)}</span><span class="cs-doc-main"><b>${esc(r.title || r.id)}</b><small>${k === "quotes" ? "Devis" : "Facture"} ${esc(r.id)} · ${esc(date(r.date))}</small></span><span class="cs-doc-side"><b>${money(r.amount)}</b>${badge(clientDocStatus(k, r))}</span></button></li>`)
+    .join("");
+}
+function clientHelpCard() {
+  return `<section class="card cs-help"><div><h2 class="home-title">Besoin de nous ?</h2><p class="muted">Une panne, un nouveau projet, une question : demandez une intervention ou un rendez-vous, nous vous répondons rapidement.</p></div><div class="cs-help-actions"><button type="button" class="btn primary" data-p2-action="intervention-request">${uiIcon("repair")}<span>Demander une intervention</span></button><button type="button" class="btn secondary" data-p2-action="appointment-new">${uiIcon("calendar")}<span>Demander un rendez-vous</span></button></div></section>`;
+}
+function clientHome() {
+  const first = esc(String(profile.name || "").split(" ")[0]);
+  const projects = visible("projects");
+  const running = projects.filter((p) => p.status !== "Terminé");
+  const shown = (running.length ? running : projects).slice(0, 4);
+  const docs = clientDocRows(["quotes", "invoices"], 5);
+  return (
+    `<section class="workspace-welcome"><div><p class="eyebrow">${esc(new Date().toLocaleDateString("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Zurich" }))}</p><h1>Bonjour, ${first}.</h1></div></section>` +
+    `<div class="cs-top">${clientContactCard()}${clientTodoHtml()}</div>` +
+    (shown.length ? `<section class="cs-section"><div class="cs-section-head"><h2 class="home-title">Mes chantiers</h2>${projects.length > shown.length ? '<button type="button" class="btn ghost" data-shortcut="projects">Tout voir</button>' : ""}</div>${clientProjectCards(shown)}</section>` : "") +
+    (docs ? `<section class="cs-section"><div class="cs-section-head"><h2 class="home-title">Mes devis et factures</h2><button type="button" class="btn ghost" data-shortcut="invoices">Tout voir</button></div><article class="card cs-docs-card"><ul class="cs-docs">${docs}</ul></article></section>` : "") +
+    clientHelpCard() +
+    '<div id="homeMore" class="home-more"></div>'
+  );
+}
+function clientFinanceView(k) {
+  const rows = clientDocRows([k]);
+  return (
+    heading(k === "quotes" ? "Mes devis" : "Mes factures") +
+    (rows ? `<article class="card cs-docs-card"><ul class="cs-docs">${rows}</ul></article>` : `<article class="card empty">${k === "quotes" ? "Aucun devis pour l’instant." : "Aucune facture pour l’instant."}</article>`)
+  );
+}
+function clientProjectsView() {
+  const list = visible("projects");
+  return heading("Mes chantiers") + (list.length ? clientProjectCards(list) : '<article class="card empty">Aucun chantier pour l’instant.</article>');
+}
+function clientMaintenanceView() {
+  const list = visible("maintenance");
+  return (
+    heading("Mes contrats d’entretien") +
+    (list.length
+      ? `<div class="cs-projects">${list.map((m) => `<article class="card cs-project"><div class="cs-project-head"><b>${esc(m.title || "Contrat")}</b>${m.status ? badge(m.status) : ""}</div><p class="cs-project-place">${uiIcon("calendar")}<span>Prochaine visite : ${esc(m.next ? date(m.next) : "à planifier")}</span></p>${m.frequency ? `<small class="muted">${esc(m.frequency)}</small>` : ""}</article>`).join("")}</div>`
+      : '<article class="card empty">Aucun contrat d’entretien.</article>')
+  );
+}
+
 // Home: what to do first (big buttons), what is waiting (a list that opens the right page),
 // and a few numbers that matter. Each role sees its own.
 function dashboard() {
+  if (profile.role === "client") return clientHome();
   const first = esc(profile.name.split(" ")[0]);
   const todayIso = today();
   const startOfMonth = todayIso.slice(0, 8) + "01";
@@ -2061,10 +2194,19 @@ async function pollCallState() {
     callPollBusy = false;
   }
 }
+// A client has no one to write to until someone handles their file: say so, and how to reach us.
+function clientNoChatView() {
+  const co = (state.companies || []).find((c) => c.id !== "group" && c.billing) || (state.companies || []).find((c) => c.id !== "group");
+  const phone = co?.billing?.phone || co?.phone || "",
+    email = co?.billing?.email || co?.email || "";
+  return `<article class="card client-chat-empty"><span class="client-chat-empty-icon">${uiIcon("message")}</span><h3>Pas encore de discussion</h3><p>Dès que la personne qui s’occupe de votre dossier vous écrit, ou vous envoie un devis, vous pourrez lui écrire ici.</p>${phone || email ? `<p class="muted">En attendant, vous pouvez nous joindre :</p><div class="client-chat-empty-links">${phone ? `<a class="btn secondary" href="tel:${esc(phone.replace(/\s+/g, ""))}">${uiIcon("phone")}<span>${esc(phone)}</span></a>` : ""}${email ? `<a class="btn secondary" href="mailto:${esc(email)}">${uiIcon("mail")}<span>${esc(email)}</span></a>` : ""}</div>` : ""}</article>`;
+}
 function messagesView() {
   const threads = state.messageThreads || [];
   if (!contacts.length && !threads.length)
-    return '<article class="card empty">Aucune discussion disponible. Créez un groupe ou vérifiez les comptes autorisés.</article>';
+    return profile.role === "client"
+      ? clientNoChatView()
+      : '<article class="card empty">Aucune discussion disponible. Créez un groupe ou vérifiez les comptes autorisés.</article>';
   if (!selectedThreadId && !contacts.some((c) => same(c.id, selectedRecipient)))
     selectedRecipient = contacts[0] ? String(contacts[0].id) : "";
   if (selectedThreadId && !threads.some((t) => same(t.id, selectedThreadId)))
@@ -2084,7 +2226,7 @@ function messagesView() {
         kind: "direct",
         contact,
         title: contact.name,
-        subtitle: roles[contact.role] || contact.role,
+        subtitle: profile.role === "client" ? CLIENT_ROLE[contact.role] || "" : roles[contact.role] || contact.role,
         messages,
         last: messages.at(-1),
         unread: messageStats["direct:" + contact.id]?.unread ?? messages.filter((m) => !same(m.senderId, profile.id) && !chatRead(m)).length,
@@ -2168,7 +2310,7 @@ function messagesView() {
 
   return `<section class="whatsapp-chat ${mobileChatOpen ? "mobile-chat-open" : ""}">
     <aside class="chat-sidebar">
-      <div class="chat-sidebar-head"><div><h3>Discussions</h3><span>${conversations.length} conversation${conversations.length > 1 ? "s" : ""}</span></div><details class="chat-new-menu"><summary class="chat-new-trigger" title="Nouvelle discussion">${uiIcon("plus")}<span>Nouvelle</span></summary><div class="chat-new-options"><button type="button" data-action="chat-new-group">${uiIcon("users")}Nouveau groupe</button><button type="button" data-action="chat-new-project">${uiIcon("building")}Discussion chantier</button></div></details></div>
+      <div class="chat-sidebar-head"><div><h3>Discussions</h3><span>${conversations.length} conversation${conversations.length > 1 ? "s" : ""}</span></div>${profile.role === "client" ? "" : `<details class="chat-new-menu"><summary class="chat-new-trigger" title="Nouvelle discussion">${uiIcon("plus")}<span>Nouvelle</span></summary><div class="chat-new-options"><button type="button" data-action="chat-new-group">${uiIcon("users")}Nouveau groupe</button><button type="button" data-action="chat-new-project">${uiIcon("building")}Discussion chantier</button></div></details>`}</div>
       <label class="chat-search" for="conversationSearch">${uiIcon("search")}<input id="conversationSearch" type="search" autocomplete="off" placeholder="Rechercher une discussion" aria-label="Rechercher une discussion"></label>
       <div id="conversationList" class="chat-conversations">
         ${conversations.map((c) => {
@@ -2276,12 +2418,13 @@ const views = {
   planning: planningView,
   absences: absenceView,
   projects: () =>
+    profile.role === "client" ? clientProjectsView() :
     heading(
       "Chantiers",
       can(ops) ? btn("Créer un chantier", "new", "projects", "primary") : "",
     ) + projectRows(visible("projects")),
-  quotes: () => financeView("quotes"),
-  invoices: () => financeView("invoices"),
+  quotes: () => (profile.role === "client" ? clientFinanceView("quotes") : financeView("quotes")),
+  invoices: () => (profile.role === "client" ? clientFinanceView("invoices") : financeView("invoices")),
   documents: documentsView,
   messages: messagesView,
   mailbox: () => '<div id="webmailRoot" class="wm-root"></div>',
@@ -4227,7 +4370,13 @@ document.addEventListener("click", async (e) => {
       ].includes(a)
     )
       return;
-    if (a === "chat-select") {
+    if (a === "client-write") {
+      selectedRecipient = String(id);
+      selectedThreadId = "";
+      mobileChatOpen = true;
+      page = "messages";
+      render();
+    } else if (a === "chat-select") {
       selectChat(String(id));
       mobileChatOpen = true;
       render();
@@ -5343,6 +5492,7 @@ window.SGOChatCore = {
   startDirectCall,
   hasDirectCall: () => !!(activeCall || incomingCall),
   documentModal,
+  clientContactCard,
   authFetch: (path, options = {}) =>
     fetch(path, {
       ...options,

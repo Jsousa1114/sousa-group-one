@@ -489,12 +489,38 @@ function viewState(data, u) {
   v.clocks = d.clocks.filter((r) => same(r.userId, u.id));
   return v;
 }
+// The people who handle a client's file: whoever prepared their quotes, invoices or
+// projects, and whoever already has a direct conversation with them.
+function clientContactIds(data, client) {
+  const ids = new Set();
+  if (!data || !client) return ids;
+  for (const k of ["quotes", "invoices", "projects"])
+    for (const r of data[k] || [])
+      if (!r.deletedAt && r.createdBy != null && same(r.clientId, client.client_id)) ids.add(String(r.createdBy));
+  for (const m of data.messages || []) {
+    if (m.threadId || m.system) continue;
+    if (same(m.recipientId, client.id) && m.senderId != null) ids.add(String(m.senderId));
+    if (same(m.senderId, client.id) && m.recipientId != null) ids.add(String(m.recipientId));
+  }
+  return ids;
+}
 function canContact(u, v, data) {
   if (data && (v.employee_id || v.role === "employee")) {
     const e = data.employees?.find((e) => same(e.id, v.employee_id));
     if (!e || e.deletedAt) return false;
     v = effectiveUser(data, v);
   }
+  if (v.disabled) return false;
+  // A client writes only to the people in charge of their file, not to the whole company.
+  if (u.role === "client")
+    return (
+      v.role !== "client" &&
+      clientContactIds(data, u).has(String(v.id)) &&
+      (v.company === "group" || (v.companies || [v.company]).some((c) => inCompany(u, c)))
+    );
+  // An employee may write to a client whose file they handle.
+  if (u.role === "employee" && v.role === "client")
+    return clientContactIds(data, v).has(String(u.id)) && inCompany(u, v.company);
   return (
     !v.disabled &&
     ((!["client", "employee"].includes(u.role) &&
@@ -549,6 +575,7 @@ function quoteProject(d, q, now) {
       progress: 0,
       status: "Planifié",
       createdAt: now,
+      ...(q.createdBy != null ? { createdBy: q.createdBy } : {}),
     };
     d.projects.push(project);
     q.project = project.id;
@@ -873,6 +900,7 @@ function createRepair(d, u, p, now) {
   const project = {
     id: identifier(d, "projects", ref(d, "companies", c).code, now),
     createdAt: now,
+    createdBy: u.id,
     company: c,
     clientId: client.id,
     kind: "repair",
@@ -929,6 +957,8 @@ function applyCommand(
     if (!access[k] || !privileged(u, access[k]))
       fail("Création non autorisée.", 403);
     let r = { id: randomUUID(), createdAt: now };
+    // Who prepared it: the client can write to that person.
+    if (["quotes", "invoices", "projects"].includes(k)) r.createdBy = u.id;
     if (k === "companies") {
       if (u.company !== "group") fail("Accès groupe requis.", 403);
       const code = text(p.code, "Code", 8).toUpperCase();
@@ -1730,6 +1760,7 @@ function applyCommand(
       Object.assign(r, out, {
         id: r.id,
         createdAt: r.createdAt,
+        createdBy: r.createdBy ?? out.createdBy,
         updatedAt: now,
       });
       // The project summary printed on an invoice can be changed, or removed when emptied.
@@ -1761,6 +1792,7 @@ function applyCommand(
       now,
     ).result;
     result.quoteId = q.id;
+    result.createdBy = q.createdBy ?? u.id;
     result.issuer = structuredClone(q.issuer || ref(d, "companies", q.company));
     result.customer = structuredClone(
       q.customer || ref(d, "clients", q.clientId),
@@ -2114,6 +2146,7 @@ module.exports = {
   normalize,
   viewState,
   canContact,
+  clientContactIds,
   canDocument,
   canProject,
   applyCommand,

@@ -455,6 +455,13 @@
       const signatures = workToSign.length
         ? `<article class="card"><h3>Bons de travail à signer</h3><div class="p1-list">${workToSign.map(x=>`<div><span><b>${esc(x.title)}</b><small>${esc(x.description||"")} · ${date(x.scheduled_at)}</small></span>${btn("Signer","client-work-sign",`data-id="${esc(x.id)}"`,"primary")}</div>`).join("")}</div></article>`
         : "";
+      // A client's home: only what concerns them (visits planned, things to sign), no settings.
+      if(profile().role==="client"){
+        const visits=(out.planning||[]).length?`<article class="card"><h3>Prochains passages</h3><div class="p1-list">${out.planning.map(x=>`<div><span><b>${esc(projects().find(p=>String(p.id)===String(x.project))?.title||x.project)}</b><small>${date(x.date)} · ${esc(x.start)}–${esc(x.end)}${x.employeeName?` · ${esc(x.employeeName)}`:""}</small></span></div>`).join("")}</div></article>`:"";
+        const blocks=visits+changeOrders+signatures;
+        if(blocks)(document.getElementById("homeMore")||content).insertAdjacentHTML("beforeend",`<section class="p1-dashboard-extra cs-extra"><div class="p1-dashboard-grid">${blocks}</div></section>`);
+        return;
+      }
       // On the home page, below « À faire » and the numbers.
       (document.getElementById("homeMore")||content).insertAdjacentHTML(document.getElementById("homeMore")?"beforeend":"afterbegin",`<section class="p1-dashboard-extra ${prefs.compact?"compact":""}"><div class="p1-dashboard-head"><span>Mon tableau de bord</span>${btn("Personnaliser","dashboard-settings")}</div><div class="p1-dashboard-grid"><article class="card"><h3>Notifications</h3><b class="p1-big">${esc(out.kpis?.unread||0)}</b><small>${Number(out.kpis?.unread||0)>1?"non lues":"non lue"}</small></article>${planning}${changeOrders}${signatures}</div></section>`);
     }catch{}

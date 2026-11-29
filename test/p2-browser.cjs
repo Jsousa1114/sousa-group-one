@@ -97,7 +97,7 @@ async function noOverflow(page,label){
     client.on("pageerror",e=>clientErrors.push(e.message));
     await login(client,"p2-client@test.invalid");
     await openAdvanced(client,true);
-    assert.match(await client.locator(".p2-center").innerText(),/Portail client avancé/);
+    assert.match(await client.locator(".p2-center").innerText(),/Mes demandes et rendez-vous/);
     await client.locator('[data-p2-action="appointment-new"]').click();
     await client.locator('#p2Form input[name="title"]').fill("Visite P2");
     await client.locator('#p2Form input[name="startsAt"]').fill("2026-10-02T10:00");
