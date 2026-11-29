@@ -428,3 +428,12 @@ body:not(.light) .pj-icon-btn:hover { color:#ffadb5; border-color:#63303a; backg
 /* The project summary of an invoice, in the draft's form: changed or removed. */
 .summary-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 6px; }
 .summary-tools .muted { margin: 0; flex: 1 1 240px; }
+
+/* The IBAN checked while it is typed, in the billing settings. */
+.iban-hint { margin: 6px 0 10px; font-size: .88rem; }
+.iban-hint[data-tone="ok"] { color: #0f6b3d; }
+.iban-hint[data-tone="warning"] { color: #8a4b00; }
+.iban-hint[data-tone="danger"] { color: #a5202e; }
+body:not(.light) .iban-hint[data-tone="ok"] { color: #9be2ba; }
+body:not(.light) .iban-hint[data-tone="warning"] { color: #f5cf8f; }
+body:not(.light) .iban-hint[data-tone="danger"] { color: #f7aab3; }

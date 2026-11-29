@@ -676,6 +676,61 @@ function expenseAmounts(p, current = {}) {
   return { amount: fromCents(ttc), amountHT: fromCents(ht), vat: fromCents(ttc - ht), vatRate: rate, vatMode: mode };
 }
 // ---------------------------------------------------------------------------
+// The company's IBAN and the QR-bill. An IBAN may be pasted with spaces (even invisible ones),
+// dashes or dots, or with « IBAN » in front. A QR-IBAN (bank number 30000–31999) requires a QR
+// reference of 27 digits on each invoice: it is made from the invoice number.
+// ---------------------------------------------------------------------------
+const QR = () => require("swissqrbill/utils");
+function cleanIban(v) {
+  return String(v ?? "")
+    .normalize("NFKC")
+    .toUpperCase()
+    .replace(/^\s*IBAN\s*:?\s*/, "")
+    .replace(/[\s\u00ad\u200b-\u200f\u2060\ufeff.\-_/]/g, "");
+}
+// What is wrong with an IBAN, in plain words ("" when it is fine).
+function ibanProblem(iban) {
+  if (!iban) return "";
+  if (!/^[A-Z]{2}/.test(iban)) return "Un IBAN commence par deux lettres : CH pour un compte suisse.";
+  const country = iban.slice(0, 2);
+  if (!["CH", "LI"].includes(country))
+    return `Cet IBAN est celui d’un compte étranger (${country}…). La QR-facture suisse n’accepte que les IBAN suisses (CH) ou du Liechtenstein (LI) : indiquez l’IBAN de votre compte dans une banque suisse.`;
+  if (iban.length !== 21)
+    return `Un IBAN suisse compte 21 caractères (CH puis 19 chiffres ou lettres) ; celui-ci en compte ${iban.length}. Vérifiez qu’il ne manque ou ne dépasse aucun caractère.`;
+  if (!/^(CH|LI)\d{2}[A-Z0-9]{17}$/.test(iban)) return "L’IBAN contient un caractère inattendu : seuls des chiffres et des lettres sont possibles.";
+  if (!QR().isIBANValid(iban))
+    return "Le chiffre de contrôle de l’IBAN ne correspond pas : un caractère a probablement été mal recopié (attention aux 0 et O, aux 1 et I).";
+  return "";
+}
+const isQrIban = (iban) => !!iban && !ibanProblem(cleanIban(iban)) && QR().isQRIBAN(cleanIban(iban));
+function qrReferenceFor(id) {
+  const digits = String(id ?? "").replace(/\D/g, "").slice(-26).padStart(26, "0");
+  return digits + QR().calculateQRReferenceChecksum(digits);
+}
+// The reference printed on an invoice's QR slip: the one entered, or for a QR-IBAN one made from
+// the invoice number. A reference made automatically for a QR-IBAN is dropped if the IBAN is now
+// a regular one.
+function paymentReferenceFor(invoice, issuer) {
+  const entered = String(invoice?.paymentReference || "").replace(/\s/g, "");
+  const qrIban = isQrIban(issuer?.billing?.iban);
+  if (entered && !(invoice.paymentReferenceAuto && !qrIban)) return entered;
+  return qrIban ? qrReferenceFor(invoice.id) : "";
+}
+// The issuer of a document as its PDF shows it: the details kept when it was issued, completed by
+// today's settings where they were missing (an IBAN entered or corrected after the issue).
+function issuerFor(state, doc) {
+  const current = (state?.companies || []).find((c) => same(c.id, doc?.company));
+  const snap = doc?.issuer;
+  if (!snap) return current || ref(state, "companies", doc.company);
+  const now = current?.billing || {};
+  const billing = { ...(snap.billing || {}) };
+  const bad = (v) => !v || !!ibanProblem(cleanIban(v));
+  if (bad(billing.iban) && !bad(now.iban)) billing.iban = cleanIban(now.iban);
+  for (const k of ["street", "buildingNumber", "zip", "city", "country"]) if (!billing[k] && now[k]) billing[k] = now[k];
+  return { ...snap, billing };
+}
+
+// ---------------------------------------------------------------------------
 // Repairs (« dépannages »): a small job at a tenant's, often for a régie that is not a client
 // yet. The régie is then recorded as a prospect client; the job is a chantier with
 // « kind: repair » and a work report the resident signs on site.
@@ -1588,14 +1643,9 @@ function applyCommand(
     ])
       settings[key] = text(p[key], key, 200, true);
     settings.country = text(p.country || "CH", "Pays", 2).toUpperCase();
-    settings.iban = settings.iban.replace(/\s/g, "").toUpperCase();
-    if (settings.iban && !/^(CH|LI)\d{2}[A-Z0-9]{17}$/.test(settings.iban))
-      fail("IBAN suisse ou liechtensteinois attendu.");
-    if (
-      settings.iban &&
-      !require("swissqrbill/utils").isIBANValid(settings.iban)
-    )
-      fail("Clé de contrôle IBAN invalide.");
+    settings.iban = cleanIban(p.iban);
+    const problem = ibanProblem(settings.iban);
+    if (problem) fail(problem);
     settings.defaultMessage = text(p.defaultMessage, "Message", 5000, true);
     settings.defaultTerms = text(p.defaultTerms, "Conditions", 5000, true);
     settings.paymentDays = num(p.paymentDays, "Délai", 0, 365);
@@ -1696,6 +1746,11 @@ function applyCommand(
     r.customer ||= structuredClone(ref(d, "clients", r.clientId));
     r.issuedAt = now;
     r.status = "Émise";
+    // With a QR-IBAN, the invoice gets its QR reference (also used to recognise the payment).
+    if (k === "invoices" && !r.paymentReference && isQrIban(r.issuer?.billing?.iban)) {
+      r.paymentReference = qrReferenceFor(r.id);
+      r.paymentReferenceAuto = true;
+    }
     // A first invoice makes a prospect (a régie met through a repair) a client.
     if (k === "invoices") {
       const client = d.clients.find((c) => same(c.id, r.clientId));
@@ -1961,6 +2016,12 @@ function applyCommand(
   return { data: d, result };
 }
 module.exports = {
+  cleanIban,
+  ibanProblem,
+  isQrIban,
+  qrReferenceFor,
+  paymentReferenceFor,
+  issuerFor,
   stockPricesVisible,
   canAsset,
   employeeCompanies,

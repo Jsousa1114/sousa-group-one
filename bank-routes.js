@@ -50,11 +50,14 @@ const requested = (i) => {
 // The invoices this person may pay, limited to the company whose account the statement is for.
 function scope(data, user, accounts) {
   const view = D.viewState(data, user);
-  const owners = data.companies.filter((c) => c.billing?.iban && accounts.includes(String(c.billing.iban).replace(/\s/g, "").toUpperCase()));
+  const owners = data.companies.filter((c) => c.billing?.iban && accounts.includes(D.cleanIban(c.billing.iban)));
   const companies = owners.map((c) => c.id);
   return {
     companies: owners.map((c) => ({ id: c.id, name: c.name })),
-    invoices: view.invoices.filter((i) => !companies.length || companies.includes(i.company)),
+    // With the QR reference its slip carries (made from the number for a QR-IBAN).
+    invoices: view.invoices
+      .filter((i) => !companies.length || companies.includes(i.company))
+      .map((i) => ({ ...i, paymentReference: D.paymentReferenceFor(i, D.issuerFor(view, i)) || i.paymentReference || "" })),
     clients: view.clients,
   };
 }

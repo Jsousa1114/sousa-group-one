@@ -2871,6 +2871,8 @@ function billingSettings() {
     "Paramètres de facturation",
   );
   if (company) $("f_company").value = company;
+  $("f_iban")?.insertAdjacentHTML("afterend", '<p id="ibanHint" class="iban-hint muted" aria-live="polite"></p>');
+  $("f_iban")?.addEventListener("input", showIbanHint);
   loadBillingSettings();
 }
 function loadBillingSettings() {
@@ -2884,6 +2886,31 @@ function loadBillingSettings() {
           : input.name === "paymentDays"
             ? 30
             : "");
+  showIbanHint();
+}
+// The IBAN checked while it is typed (the server checks it again): spaces, dashes and « IBAN »
+// in front are fine; a foreign account, a wrong length or a wrong check digit are explained.
+function ibanCheck(value) {
+  const iban = String(value || "").normalize("NFKC").toUpperCase().replace(/^\s*IBAN\s*:?\s*/, "").replace(/[\s\u00ad\u200b-\u200f\u2060\ufeff.\-_/]/g, "");
+  if (!iban) return ["", "Le compte suisse (CH…) qui reçoit les paiements de vos factures."];
+  if (!/^[A-Z]{2}/.test(iban)) return ["danger", "Un IBAN commence par deux lettres : CH pour un compte suisse."];
+  if (!["CH", "LI"].includes(iban.slice(0, 2))) return ["danger", `Compte étranger (${iban.slice(0, 2)}…) : la QR-facture suisse n’accepte que les IBAN suisses (CH) ou du Liechtenstein (LI).`];
+  if (iban.length !== 21) return ["warning", `${iban.length} caractères sur 21 (CH puis 19 chiffres ou lettres).`];
+  let rest = 0;
+  for (const ch of iban.slice(4) + iban.slice(0, 4)) {
+    const n = /[A-Z]/.test(ch) ? String(ch.charCodeAt(0) - 55) : ch;
+    for (const digit of n) rest = (rest * 10 + Number(digit)) % 97;
+  }
+  if (rest !== 1) return ["danger", "Le chiffre de contrôle ne correspond pas : un caractère est probablement mal recopié (0 et O, 1 et I)."];
+  const bank = Number(iban.slice(4, 9));
+  return ["ok", bank >= 30000 && bank <= 31999 ? "QR-IBAN reconnu : chaque facture recevra automatiquement sa référence QR de 27 chiffres." : "IBAN valide."];
+}
+function showIbanHint() {
+  const hint = $("ibanHint");
+  if (!hint) return;
+  const [tone, text] = ibanCheck($("f_iban")?.value);
+  hint.textContent = text;
+  hint.dataset.tone = tone;
 }
 // An expense: what was paid and its VAT, entered VAT included, excluding VAT, or without VAT.
 const EXPENSE_VAT_RATES = [

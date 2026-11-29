@@ -126,12 +126,11 @@ function qrData(r, issuer, customer) {
   return {
     currency: "CHF",
     amount: require("./finance").paymentSummary(r).requested,
-    creditor: { ...address(billing, issuer.name), account: billing.iban },
+    creditor: { ...address(billing, issuer.name), account: D.cleanIban(billing.iban) },
     debtor: address(customer, customer.name),
     message: r.id,
-    ...(r.paymentReference
-      ? { reference: r.paymentReference.replace(/\s/g, "") }
-      : {}),
+    // The reference entered, or the one a QR-IBAN requires (made from the invoice number).
+    ...(D.paymentReferenceFor(r, issuer) ? { reference: D.paymentReferenceFor(r, issuer) } : {}),
   };
 }
 async function renderPDF(r, kind, issuer, customer, includeQR = false) {
@@ -570,8 +569,8 @@ async function renderPDF(r, kind, issuer, customer, includeQR = false) {
     y += 12;
     paragraph("IBAN : " + billing.iban, { size: 9 });
   }
-  if (r.paymentReference)
-    paragraph("Reference : " + r.paymentReference, { size: 9 });
+  const shownReference = kind === "invoices" ? D.paymentReferenceFor(r, issuer) : r.paymentReference;
+  if (shownReference) paragraph("Reference : " + shownReference, { size: 9 });
   if (quote && r.signature !== false) {
     ensure(65);
     y += 25;
