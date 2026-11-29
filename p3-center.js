@@ -562,8 +562,18 @@
         unitPrice: Number(value("unitPrice")),
         vatRate: Number(value("vatRate")),
         discount: Number(value("discount")),
+        // The supplier's price is kept for the team (never on the quote), with the markup.
+        ...purchaseOf(row, Number(value("unitPrice"))),
       };
     });
+  }
+  function purchaseOf(row, price) {
+    const cost = Number(row.dataset.purchase);
+    if (!(cost > 0)) return {};
+    const out = { cost: Number(cost.toFixed(2)) };
+    const markup = Math.round((price / out.cost - 1) * 1000) / 10;
+    if (markup >= 0 && markup <= 1000) out.markup = markup;
+    return out;
   }
 
   function startDictation() {

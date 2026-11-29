@@ -2711,7 +2711,7 @@ function formShell(fields, kind, extra = "", title = "Ajouter") {
   );
 }
 function lineRow(l = {}) {
-  return `<div class="invoice-line"><label>Description<input name="lineDescription" required maxlength="500" value="${esc(l.description || "")}"></label><label class="line-details">Détails de la prestation<textarea name="lineDetails" maxlength="5000" rows="3">${esc(l.details || "")}</textarea></label><label>Quantité<input name="lineQuantity" type="number" step="0.001" min="0.001" value="${esc(l.quantity ?? 1)}" required></label><label>Unité<input name="lineUnit" maxlength="30" value="${esc(l.unit || "pcs")}"></label><label>Prix HT CHF<input name="linePrice" type="number" step="0.01" min="0" value="${esc(l.unitPrice ?? "")}" required></label><label>Remise %<input name="lineDiscount" type="number" step="0.01" min="0" max="100" value="${esc(l.discount ?? 0)}" required></label><label>TVA %<input name="lineVat" type="number" step="0.01" min="0" max="100" list="vatRates" value="${esc(l.vatRate ?? 0)}" required></label>${btn("Retirer", "remove-line")}</div>`;
+  return `<div class="invoice-line"><label>Description<input name="lineDescription" required maxlength="500" value="${esc(l.description || "")}"></label><label class="line-details">Détails de la prestation<textarea name="lineDetails" maxlength="5000" rows="3">${esc(l.details || "")}</textarea></label><label>Quantité<input name="lineQuantity" type="number" step="0.001" min="0.001" value="${esc(l.quantity ?? 1)}" required></label><label>Unité<input name="lineUnit" maxlength="30" value="${esc(l.unit || "pcs")}"></label><div class="line-cost"><span class="line-cost-title">${uiIcon("lock")} Pour vous — pas sur le devis</span><label>Prix d’achat HT<input name="lineCost" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Ex. 60" value="${esc(l.cost ?? "")}"></label><label>Majoration %<input name="lineMarkup" type="number" step="0.1" min="0" max="1000" inputmode="decimal" placeholder="Ex. 15" value="${esc(l.markup ?? "")}"></label><span class="line-margin muted" data-line-margin></span></div><label>Prix HT CHF<input name="linePrice" type="number" step="0.01" min="0" value="${esc(l.unitPrice ?? "")}" required></label><label>Remise %<input name="lineDiscount" type="number" step="0.01" min="0" max="100" value="${esc(l.discount ?? 0)}" required></label><label>TVA %<input name="lineVat" type="number" step="0.01" min="0" max="100" list="vatRates" value="${esc(l.vatRate ?? 0)}" required></label>${btn("Retirer", "remove-line")}</div>`;
 }
 function financeLines(f = $("entityForm")) {
   return [...f.querySelectorAll(".invoice-line")].map((row) =>
@@ -2724,7 +2724,9 @@ function financeLines(f = $("entityForm")) {
         ["unitPrice", "linePrice"],
         ["discount", "lineDiscount"],
         ["vatRate", "lineVat"],
-      ].map(([key, name]) => [key, row.querySelector(`[name=${name}]`).value]),
+        ["cost", "lineCost"],
+        ["markup", "lineMarkup"],
+      ].map(([key, name]) => [key, row.querySelector(`[name=${name}]`)?.value ?? ""]),
     ),
   );
 }
@@ -2744,6 +2746,76 @@ function financeTotals() {
   } catch (e) {
     $("financeTotals").textContent = e.message;
   }
+  showMaterialMargin();
+}
+// ---- Purchase price and markup on the lines of a quote (for the team, never on the document) ----
+const round05 = (n) => Math.round(n * 20) / 20;
+const lineNumber = (row, name) => {
+  const v = row.querySelector(`[name=${name}]`)?.value;
+  return v === "" || v == null ? null : Number(v);
+};
+// The sale price from the purchase price and the markup (to 5 centimes), or the markup from a
+// price typed by hand.
+function lineFromCost(row, changed) {
+  const cost = lineNumber(row, "lineCost");
+  const markupInput = row.querySelector("[name=lineMarkup]");
+  const priceInput = row.querySelector("[name=linePrice]");
+  if (!(cost > 0) || !markupInput || !priceInput) return;
+  if (changed === "linePrice") {
+    const price = Number(priceInput.value);
+    const markup = Math.round((price / cost - 1) * 1000) / 10;
+    markupInput.value = markup >= 0 && markup <= 1000 ? String(markup) : "";
+    return;
+  }
+  if (markupInput.value === "" && $("f_materialMarkup")?.value !== "") markupInput.value = $("f_materialMarkup")?.value ?? "";
+  const markup = Number(markupInput.value || 0);
+  priceInput.value = round05(cost * (1 + markup / 100)).toFixed(2);
+}
+function showMaterialMargin() {
+  const rows = [...document.querySelectorAll("#entityForm .invoice-line")];
+  let buy = 0,
+    sell = 0;
+  for (const row of rows) {
+    const out = row.querySelector("[data-line-margin]");
+    const cost = lineNumber(row, "lineCost");
+    const qty = lineNumber(row, "lineQuantity") || 0;
+    const price = lineNumber(row, "linePrice") || 0;
+    const rebate = lineNumber(row, "lineDiscount") || 0;
+    if (!(cost > 0)) {
+      if (out) out.textContent = "";
+      continue;
+    }
+    const net = price * (1 - rebate / 100);
+    buy += cost * qty;
+    sell += net * qty;
+    if (out) out.textContent = net >= cost ? `Marge ${money(net - cost)} par ${row.querySelector("[name=lineUnit]")?.value || "pièce"}` : `Vendu à perte : ${money(net - cost)} par ${row.querySelector("[name=lineUnit]")?.value || "pièce"}`;
+  }
+  const box = $("materialMargin");
+  if (!box) return;
+  box.hidden = !buy;
+  if (buy) box.textContent = `Pour vous (pas sur le devis) : matériel acheté ${money(buy)} HT · revendu ${money(sell)} HT · marge ${money(sell - buy)} (${Math.round(((sell - buy) / buy) * 1000) / 10} %)`;
+}
+// In the document's sheet (never printed nor sent): what the material cost and the margin on it.
+function materialMarginNote(r) {
+  if (!can(fin)) return "";
+  const lines = (r.lines || []).filter((l) => Number(l.cost) > 0);
+  if (!lines.length) return "";
+  const buy = lines.reduce((n, l) => n + Number(l.cost) * Number(l.quantity || 0), 0);
+  const sell = lines.reduce((n, l) => n + Number(l.net ?? Number(l.unitPrice) * Number(l.quantity || 0)), 0);
+  return `<p class="material-margin">${uiIcon("lock")} <span>Pour vous (pas sur le document) : matériel acheté ${money(buy)} HT · revendu ${money(sell)} HT · marge ${money(sell - buy)}${buy ? ` (${Math.round(((sell - buy) / buy) * 1000) / 10} %)` : ""}</span></p>`;
+}
+function applyMarkupToLines() {
+  const value = $("f_materialMarkup")?.value;
+  if (value === "" || value == null) return toast("Indiquez d’abord la majoration en %.");
+  let count = 0;
+  for (const row of document.querySelectorAll("#entityForm .invoice-line")) {
+    if (!(lineNumber(row, "lineCost") > 0)) continue;
+    row.querySelector("[name=lineMarkup]").value = value;
+    lineFromCost(row, "lineMarkup");
+    count++;
+  }
+  financeTotals();
+  toast(count ? `Majoration de ${value} % appliquée à ${count} ligne${count > 1 ? "s" : ""}.` : "Aucune ligne avec un prix d’achat.");
 }
 function afterDays(dateValue, days = 30) {
   const d = new Date(dateValue + "T12:00:00Z");
@@ -2771,7 +2843,7 @@ function financeForm(k, r, initial) {
   formShell(
     schemas[k],
     r ? "finance.update" : k,
-    `<label for="f_site">Lieu d’intervention (si ce n’est pas l’adresse de facturation)</label><input id="f_site" name="site" maxlength="300" placeholder="Ex. Elfenstrasse 3, 3006 Berne"><p class="muted">1. Client et dates · 2. Prestations · 3. Vérification puis émission</p><p>${btn("Créer un client", "finance-client", k)}</p><h4>Prestations</h4><p class="muted">Prix hors taxe. Choisissez le taux applicable à chaque prestation ; 0 % par défaut.</p><datalist id="vatRates"><option value="0"><option value="2.6"><option value="3.8"><option value="8.1"></datalist><div id="lines">${(value.lines || [{}]).map(lineRow).join("")}</div>${btn("Ajouter une ligne", "add-line")}<div id="financeTotals" class="finance-totals" role="status" aria-live="polite"></div><label>Langue du document<select name="language">${[
+    `<label for="f_site">Lieu d’intervention (si ce n’est pas l’adresse de facturation)</label><input id="f_site" name="site" maxlength="300" placeholder="Ex. Elfenstrasse 3, 3006 Berne"><p class="muted">1. Client et dates · 2. Prestations · 3. Vérification puis émission</p><p>${btn("Créer un client", "finance-client", k)}</p><h4>Prestations</h4><p class="muted">Prix hors taxe. Choisissez le taux applicable à chaque prestation ; 0 % par défaut.</p><datalist id="vatRates"><option value="0"><option value="2.6"><option value="3.8"><option value="8.1"></datalist><div class="markup-default"><label for="f_materialMarkup">Majoration sur le matériel (%)</label><div class="markup-default-row"><input id="f_materialMarkup" name="materialMarkup" type="number" min="0" max="1000" step="0.1" inputmode="decimal" placeholder="Ex. 15">${btn("Appliquer à toutes les lignes", "markup-apply")}</div><p class="muted">${uiIcon("lock")} Pour vous seulement : indiquez le prix d’achat sur une ligne, le prix de vente se calcule tout seul. Ni le prix d’achat ni la majoration n’apparaissent sur le devis envoyé au client.</p></div><div id="lines">${(value.lines || [{}]).map(lineRow).join("")}</div>${btn("Ajouter une ligne", "add-line")}<div id="financeTotals" class="finance-totals" role="status" aria-live="polite"></div><p id="materialMargin" class="material-margin" hidden></p><label>Langue du document<select name="language">${[
       ["fr", "Français"],
       ["de", "Deutsch"],
       ["it", "Italiano"],
@@ -2791,6 +2863,13 @@ function financeForm(k, r, initial) {
     const input = $("entityForm").elements.namedItem(key);
     if (input && v != null && !["lines", "kind", "id"].includes(key))
       input.value = String(v);
+  }
+  if (!r && $("f_materialMarkup") && $("f_materialMarkup").value === "") {
+    try {
+      $("f_materialMarkup").value = localStorage.getItem("sgo.materialMarkup") || "";
+    } catch {
+      /* the last markup is only a convenience */
+    }
   }
   filterFinanceClient();
   fillWorkAddress($("f_site"), find("clients", $("f_clientId")?.value));
@@ -3547,6 +3626,7 @@ function documentModal(k, id) {
         ? '<p class="notice">Brouillon — non émis</p>'
         : "") +
       brandedHtml +
+      materialMarginNote(r) +
       appendix +
       (r.project && find("projects", r.project)
         ? btn("Ouvrir le chantier", "project", r.project)
@@ -4593,6 +4673,7 @@ document.addEventListener("click", async (e) => {
         );
     } else if (a === "add-line")
       $("lines").insertAdjacentHTML("beforeend", lineRow());
+    else if (a === "markup-apply") applyMarkupToLines();
     else if (a === "remove-line") {
       if (document.querySelectorAll(".invoice-line").length > 1)
         b.closest(".invoice-line").remove();
@@ -5039,6 +5120,14 @@ function filterChatConversations(value) {
 document.addEventListener("input", (e) => {
   // Typed by the person: no longer replaced when the client changes.
   if (["f_address", "f_site"].includes(e.target.id)) delete e.target.dataset.auto;
+  if (["lineCost", "lineMarkup", "linePrice"].includes(e.target.name) && e.target.closest(".invoice-line"))
+    lineFromCost(e.target.closest(".invoice-line"), e.target.name);
+  if (e.target.id === "f_materialMarkup")
+    try {
+      localStorage.setItem("sgo.materialMarkup", e.target.value);
+    } catch {
+      /* the last markup is only a convenience */
+    }
   if (e.target.closest(".invoice-line") || e.target.name === "depositPercent")
     financeTotals();
   if (["amount", "vatMode", "vatRate"].includes(e.target.name) && $("expenseVatPreview")) expensePreview();
