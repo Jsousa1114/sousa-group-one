@@ -355,7 +355,7 @@ test("PDF and QR PDF render in four languages and reject incomplete payment data
   }
   await assert.rejects(
     () => renderPDF(i, "invoices", { name: "Test" }, i.customer, true),
-    /adresses/,
+    /adresse de votre entreprise/,
   );
   await assert.rejects(
     () =>

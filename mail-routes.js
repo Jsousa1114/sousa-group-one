@@ -86,7 +86,7 @@ async function sendLogged(db, entry, message) {
 // The document, its issuer and its customer as the PDF shows them.
 function financeParts(state, kind, document) {
   const issuer = D.issuerFor(state, document);
-  const customer = document.customer || D.ref(state, "clients", document.clientId);
+  const customer = D.customerFor(state, document);
   return { issuer, customer };
 }
 // With fallback, an invoice whose QR slip cannot be produced (missing IBAN or address)

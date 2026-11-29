@@ -733,6 +733,17 @@ function issuerFor(state, doc) {
   return { ...snap, billing };
 }
 
+// The client of a document as its PDF shows it: the details kept when it was issued, completed
+// by the client's card where they were missing (an address entered after the issue).
+function customerFor(state, doc) {
+  const current = (state?.clients || []).find((c) => same(c.id, doc?.clientId));
+  const snap = doc?.customer;
+  if (!snap) return current || ref(state, "clients", doc.clientId);
+  const out = { ...snap };
+  for (const k of ["street", "buildingNumber", "zip", "city", "country"]) if (!out[k] && current?.[k]) out[k] = current[k];
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Repairs (« dépannages »): a small job at a tenant's, often for a régie that is not a client
 // yet. The régie is then recorded as a prospect client; the job is a chantier with
@@ -2030,6 +2041,7 @@ module.exports = {
   qrReferenceFor,
   paymentReferenceFor,
   issuerFor,
+  customerFor,
   stockPricesVisible,
   canAsset,
   employeeCompanies,

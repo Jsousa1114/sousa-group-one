@@ -110,3 +110,26 @@ test("the IBAN in the billing settings: pasted forms accepted, clear messages, i
   assert.equal(second.paymentReference, D.qrReferenceFor(second.id));
   assert.equal(second.paymentReferenceAuto, true);
 });
+
+test("the QR slip: client address optional, company address explained, details completed after the issue", async () => {
+  const D = require("../domain");
+  const { qrData } = require("../finance-pdf");
+  // A client without street or postcode: the slip is made, « Payable par » left to fill in by hand.
+  const partial = { name: "Régie du Lac SA", city: "Lausanne", country: "CH" };
+  const data = qrData(invoice(1), issuer("CH9300762011623852957"), partial);
+  assert.equal(data.debtor, undefined);
+  const pdf = await renderPDF(invoice(1), "invoices", issuer("CH9300762011623852957"), partial, true);
+  assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
+  // A complete client is printed; long names are cut to what the slip accepts.
+  const long = { ...customer, name: "X".repeat(90) };
+  assert.equal(qrData(invoice(1), issuer("CH9300762011623852957"), long).debtor.name.length, 70);
+  // The company's address is required: the message says what is missing and where.
+  const noStreet = { name: "Sousa Home Service", billing: { ...billing("CH9300762011623852957"), street: "", zip: "" } };
+  assert.throws(() => qrData(invoice(1), noStreet, customer), /adresse de votre entreprise : indiquez la rue, le code postal dans Factures → Paramètres de facturation/);
+  assert.throws(() => qrData(invoice(1, { status: "Brouillon" }), issuer("CH9300762011623852957"), customer), /une fois la facture émise/);
+  assert.throws(() => qrData(invoice(1, { paid: 1081 }), issuer("CH9300762011623852957"), customer), /entièrement payée/);
+  // An address entered on the client's card after the issue completes the issued invoice.
+  const state = { clients: [{ id: "c1", name: "Régie du Lac SA", street: "Rue de Bourg", buildingNumber: "8", zip: "1003", city: "Lausanne", country: "CH" }] };
+  const issued = { clientId: "c1", customer: { name: "Régie du Lac SA", city: "Lausanne", country: "CH" } };
+  assert.deepEqual(D.customerFor(state, issued), { name: "Régie du Lac SA", street: "Rue de Bourg", buildingNumber: "8", zip: "1003", city: "Lausanne", country: "CH" });
+});

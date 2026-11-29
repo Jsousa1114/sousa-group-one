@@ -106,28 +106,29 @@ function qrErrorMessage(e) {
 }
 function qrData(r, issuer, customer) {
   const billing = issuer.billing || {};
-  if (r.status === "Brouillon" || !r.due || r.amount <= (r.paid || 0))
-    D.fail("Une facture émise avec un solde positif est requise pour le QR.");
-  for (const a of [billing, customer])
-    if (!a.street || !a.zip || !a.city || !a.country)
-      D.fail(
-        "Complétez les adresses structurées de l’entreprise et du client avant émission pour générer le QR.",
-      );
-  if (!billing.iban)
-    D.fail("Configurez l’IBAN de l’entreprise avant émission.");
+  if (r.status === "Brouillon") D.fail("Le bulletin QR est ajouté une fois la facture émise.");
+  if (!r.due || r.amount <= (r.paid || 0)) D.fail("Cette facture est entièrement payée : plus de bulletin QR à payer.");
+  // The company's address is required on the slip; the client's is not (the box is left empty
+  // for the payer to fill in when the client's address is incomplete).
+  const missing = [["street", "la rue"], ["zip", "le code postal"], ["city", "la ville"]].filter(([k]) => !String(billing[k] || "").trim()).map(([, label]) => label);
+  if (missing.length)
+    D.fail(`Le bulletin QR a besoin de l’adresse de votre entreprise : indiquez ${missing.join(", ")} dans Factures → Paramètres de facturation.`);
+  if (!billing.iban) D.fail("Le bulletin QR a besoin de l’IBAN de votre entreprise : indiquez-le dans Factures → Paramètres de facturation.");
+  const cut = (v, n) => String(v ?? "").trim().slice(0, n) || undefined;
   const address = (a, name) => ({
-    name,
-    address: a.street,
-    buildingNumber: a.buildingNumber || undefined,
-    zip: a.zip,
-    city: a.city,
-    country: a.country,
+    name: cut(name, 70),
+    address: cut(a.street, 70),
+    buildingNumber: cut(a.buildingNumber, 16),
+    zip: cut(a.zip, 16),
+    city: cut(a.city, 35),
+    country: String(a.country || "CH").trim().toUpperCase().slice(0, 2),
   });
+  const debtorKnown = customer && [customer.name, customer.street, customer.zip, customer.city].every((v) => String(v || "").trim());
   return {
     currency: "CHF",
     amount: require("./finance").paymentSummary(r).requested,
     creditor: { ...address(billing, issuer.name), account: D.cleanIban(billing.iban) },
-    debtor: address(customer, customer.name),
+    ...(debtorKnown ? { debtor: address(customer, customer.name) } : {}),
     message: r.id,
     // The reference entered, or the one a QR-IBAN requires (made from the invoice number).
     ...(D.paymentReferenceFor(r, issuer) ? { reference: D.paymentReferenceFor(r, issuer) } : {}),

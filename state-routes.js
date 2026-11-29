@@ -73,15 +73,31 @@ function routes(db) {
       if (!document) D.fail("Document introuvable.", 404);
       // Details missing when it was issued (an IBAN entered later) come from today's settings.
       const issuer = D.issuerFor(state, document);
-      const customer =
-        document.customer || D.ref(state, "clients", document.clientId);
-      const buffer = await require("./finance-pdf").renderPDF(
-        document,
-        kind,
-        issuer,
-        customer,
-        req.query.qr === "1",
-      );
+      // The client's address, completed by the client's card where it was missing.
+      const customer = D.customerFor(state, document);
+      const { renderPDF } = require("./finance-pdf");
+      // « qr=auto »: an issued invoice still to be paid gets its QR slip; when it cannot be made,
+      // the PDF is given without it and the reason is sent along (header X-QR-Problem).
+      const payable = kind === "invoices" && document.status !== "Brouillon" && Number(document.amount) > Number(document.paid || 0);
+      let buffer, qrProblem = "";
+      if (req.query.qr === "auto") {
+        if (!payable)
+          qrProblem =
+            kind === "quotes"
+              ? "Un devis n’a pas de bulletin QR : une fois accepté, convertissez-le en facture, qui portera le bulletin QR."
+              : document.status === "Brouillon"
+                ? "Le bulletin QR est ajouté une fois la facture émise."
+                : "Cette facture est entièrement payée : plus de bulletin QR à payer.";
+        else
+          try {
+            buffer = await renderPDF(document, kind, issuer, customer, true);
+          } catch (error) {
+            if (!(error?.status < 500)) throw error;
+            qrProblem = error.message;
+          }
+      }
+      buffer ||= await renderPDF(document, kind, issuer, customer, req.query.qr === "1");
+      if (qrProblem) res.set("X-QR-Problem", encodeURIComponent(qrProblem));
       if (req.path.endsWith(".eml")) {
         if (!D.privileged(req.user, D.FIN) || document.status === "Brouillon")
           D.fail("Émettez le document avant de préparer son envoi.", 403);
