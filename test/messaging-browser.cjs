@@ -26,7 +26,9 @@ async function seed() {
     );
   const state = emptyState();
   state.clients = [{ id: "c1", name: "Client Mobile", company: "home", email: "client-call@e2e.invalid" }];
-  state.projects = [{ id: "p1", title: "Chantier mobile", company: "home", clientId: "c1", team: [], progress: 0, status: "Planifié" }];
+  // The admin handles this client's file (prepared the project): they can write to each other.
+  const adminId = (await db.query("SELECT id FROM users WHERE email='admin-call@e2e.invalid'")).rows[0].id;
+  state.projects = [{ id: "p1", title: "Chantier mobile", company: "home", clientId: "c1", team: [], progress: 0, status: "Planifié", createdBy: adminId }];
   await db.query("UPDATE app_state SET data=$1 WHERE id=1", [JSON.stringify(state)]);
   server = createApp(db).listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));

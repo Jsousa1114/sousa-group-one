@@ -116,36 +116,47 @@
       </div>
     `;
   }
+  // « Mon espace client »: the client's file, in plain words. Their details and who handles
+  // their file, their requests and appointments, the reception of finished work, photos and
+  // documents, signed work orders and the payments received.
+  const APPOINTMENT_STATUS={requested:"Demandé",confirmed:"Confirmé",completed:"Terminé",cancelled:"Annulé"};
+  const day=(v)=>v?new Date(v).toLocaleDateString("fr-CH",{timeZone:"Europe/Zurich"}):"—";
+  const when=(v)=>v?new Date(v).toLocaleString("fr-CH",{timeZone:"Europe/Zurich",weekday:"short",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}):"—";
+  const section=(title,body,actions="")=>`<section class="card cs-block"><div class="cs-block-head"><h3>${esc(title)}</h3>${actions?`<div class="cs-block-actions">${actions}</div>`:""}</div>${body}</section>`;
+  const row=(main,sub,side="")=>`<li><span class="cs-row-main"><b>${esc(main)}</b>${sub?`<small>${esc(sub)}</small>`:""}</span>${side}</li>`;
   async function renderClient() {
     const id=profile().client_id;
     const [history,appointments]=await Promise.all([api("client/"+encodeURIComponent(id)+"/history"),api("appointments")]);
-    const h=history, upcoming=(appointments.appointments||[]).filter(x=>["requested","confirmed"].includes(x.status));
+    const h=history, list=appointments.appointments||[];
+    const client=(state().clients||[]).find(c=>String(c.id)===String(id))||h.client||{};
+    const projectTitle=(pid)=>(h.projects||[]).find(p=>String(p.id)===String(pid))?.title||"";
+    const address=[[client.street,client.buildingNumber].filter(Boolean).join(" "),[client.zip,client.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+    const details=[address,client.email,client.phone].filter(Boolean);
+    const me=`<section class="card cs-me"><div><span class="cs-label">Mon dossier</span><h2>${esc(client.name||profile().name||"")}</h2>${details.map(x=>`<p>${esc(x)}</p>`).join("")}<small class="muted">Une information à corriger ? Écrivez-nous, nous la mettons à jour.</small></div></section>`;
+    const lead=core().clientContactCard?.()||"";
+    const upcoming=list.filter(x=>["requested","confirmed"].includes(x.status)).sort((a,b)=>String(a.starts_at).localeCompare(String(b.starts_at)));
+    const past=list.filter(x=>!["requested","confirmed"].includes(x.status));
+    const apptRow=(x)=>`<li><span class="cs-row-main"><b>${esc(x.title)}</b><small>${esc(when(x.starts_at))}${projectTitle(x.project_id)?" · "+esc(projectTitle(x.project_id)):""}${x.notes?" · "+esc(x.notes):""}</small></span>${core().badge(APPOINTMENT_STATUS[x.status]||x.status)}</li>`;
+    const requests=section("Mes demandes et rendez-vous",
+      (upcoming.length?`<ul class="cs-rows">${upcoming.map(apptRow).join("")}</ul>`:'<p class="muted">Aucune demande en cours. Une panne, un projet ? Demandez une intervention ou un rendez-vous.</p>')
+      +(past.length?`<details class="cs-past"><summary>Rendez-vous passés (${past.length})</summary><ul class="cs-rows">${past.slice(0,20).map(apptRow).join("")}</ul></details>`:"")
+      +(list.length?`<p class="cs-ics"><a href="/api/p2/calendar.ics">${esc("Ajouter mes rendez-vous à mon agenda")}</a></p>`:""),
+      button("Demander une intervention","intervention-request","","primary")+button("Demander un rendez-vous","appointment-new","","secondary"));
     const acceptanceByProject=new Map((h.acceptance||[]).map(x=>[String(x.project_id),x]));
-    const photosByProject=(projectId)=>(h.photos||[]).filter(x=>String(x.project_id)===String(projectId));
-    const docsByProject=(projectId)=>(h.documents||[]).filter(x=>String(x.project||x.projectId||"")===String(projectId));
-    const nextAppointment=(projectId)=>upcoming.find(x=>String(x.project_id||"")===String(projectId));
-    const projectCards=(h.projects||[]).map(p=>{
-      const acceptance=acceptanceByProject.get(String(p.id)), photos=photosByProject(p.id), docs=docsByProject(p.id), next=nextAppointment(p.id);
-      const progress=Math.max(0,Math.min(100,Number(p.progress||0)));
-      return `<article class="card p2-client-project"><div class="p2-card-head"><div><span class="status neutral">${esc(p.status||"En cours")}</span><h3>${esc(p.title||p.id)}</h3><small>${esc(p.address||"")}</small></div><b>${progress}%</b></div><div style="height:8px;background:rgba(127,127,127,.2);border-radius:9px;overflow:hidden;margin:10px 0"><i style="display:block;height:100%;width:${progress}%;background:currentColor"></i></div><div class="p2-actions"><span>${photos.length} photo(s)</span><span>${docs.length} document(s)</span>${next?`<span>RDV ${date(next.starts_at)}</span>`:""}${acceptance?`<a class="btn secondary" href="/api/pro/project/${encodeURIComponent(p.id)}/acceptance.pdf">PV de réception</a>`:(String(p.status||"").toLowerCase().includes("termin")?button("Signer la réception","client-acceptance",`data-project="${esc(p.id)}" data-title="${esc(p.title||p.id)}"`,"primary"):"")}</div></article>`;
-    }).join("");
-    const outstanding=(h.invoices||[]).reduce((sum,x)=>sum+Math.max(0,Number(x.amount||0)-Number(x.paid||0)),0);
-    host.innerHTML=`
-      <div class="p2-kpis">
-        <article><b>${(h.projects||[]).length}</b><span>Chantiers</span></article>
-        <article><b>${(h.quotes||[]).length}</b><span>Devis</span></article>
-        <article><b>${money(outstanding)}</b><span>Factures ouvertes</span></article>
-        <article><b>${upcoming.length}</b><span>Rendez-vous à venir</span></article>
-      </div>
-      ${card("Portail client avancé · Mon espace client",`<p>Suivez vos travaux, documents, signatures, paiements et échanges depuis une seule vue.</p><div class="p2-actions">${button("Demander une intervention","intervention-request","", "primary")}${button("Demander un rendez-vous","appointment-new")}${button("Messages","client-page",'data-page="messages"')}${button("Documents","client-page",'data-page="documents"')}${button("Devis","client-page",'data-page="quotes"')}${button("Factures","client-page",'data-page="invoices"')}<a class="btn secondary" href="/api/p2/calendar.ics">Planning .ics</a></div>`)}
-      ${card("Mes chantiers",`<div class="p2-list">${projectCards||"<p>Aucun chantier.</p>"}</div>`)}
-      ${card("Rendez-vous & interventions",`<div class="p2-list">${(appointments.appointments||[]).map(x=>`<div><span><b>${esc(x.title)}</b><small>${date(x.starts_at)} · ${esc(x.status)}${x.notes?` · ${esc(x.notes)}`:""}</small></span></div>`).join("")||"<p>Aucune demande ou intervention.</p>"}</div>`)}
-      <div class="p2-grid">
-        ${card("Documents & photos",`<div class="p2-list">${[...(h.documents||[]).map(x=>({t:"Document",n:x.name||x.id})),...(h.photos||[]).map(x=>({t:"Photo",n:x.note||x.album||x.id}))].slice(0,20).map(x=>`<div><span><b>${esc(x.t)}</b><small>${esc(x.n)}</small></span></div>`).join("")||"<p>Aucun document.</p>"}</div>`)}
-        ${card("Devis, factures & paiements",`<div class="p2-list">${[...(h.quotes||[]).map(x=>({t:"Devis",n:x.id,s:x.status,a:x.amount})),...(h.invoices||[]).map(x=>({t:"Facture",n:x.id,s:x.status,a:x.amount})),...(h.payments||[]).map(x=>({t:"Paiement",n:x.id||x.date,s:x.method||"",a:x.amount}))].slice(0,24).map(x=>`<div><span><b>${esc(x.t)} · ${esc(x.n)}</b><small>${esc(x.s||"")} · ${money(x.a)}</small></span></div>`).join("")||"<p>Aucun document financier.</p>"}</div>`)}
-      </div>
-      ${card("Signatures",`<div class="p2-list">${(h.workOrders||[]).map(x=>`<div><span><b>${esc(x.title)}</b><small>${x.customer_signature?`Signé par ${esc(x.customer_signature)} · ${date(x.signed_at)}`:"Signature en attente"}</small></span></div>`).join("")||"<p>Aucun bon de travail.</p>"}</div>`)}
-    `;
+    const finished=(h.projects||[]).filter(p=>acceptanceByProject.has(String(p.id))||String(p.status||"").toLowerCase().includes("termin"));
+    const reception=finished.length?section("Réception des travaux",`<ul class="cs-rows">${finished.map(p=>{const a=acceptanceByProject.get(String(p.id));return `<li><span class="cs-row-main"><b>${esc(p.title||p.id)}</b><small>${a?`Réception signée par ${esc(a.signer_name)} le ${esc(day(a.signed_at))}`:"Travaux terminés : merci de signer la réception."}</small></span>${a?`<a class="btn secondary" href="/api/pro/project/${encodeURIComponent(p.id)}/acceptance.pdf">Procès-verbal (PDF)</a>`:button("Signer la réception","client-acceptance",`data-project="${esc(p.id)}" data-title="${esc(p.title||p.id)}"`,"primary")}</li>`;}).join("")}</ul>`):"";
+    const docs=(h.documents||[]).slice().reverse();
+    const photos=h.photos||[];
+    const photosByProject=new Map();
+    for(const x of photos){const k=String(x.project_id||"");photosByProject.set(k,(photosByProject.get(k)||0)+1);}
+    const files=(docs.length||photos.length)?section("Photos et documents",
+      (docs.length?`<ul class="cs-rows">${docs.slice(0,30).map(x=>`<li><span class="cs-row-main"><b>${esc(x.name||"Document")}</b><small>${esc([projectTitle(x.project||x.projectId),x.createdAt?day(x.createdAt):""].filter(Boolean).join(" · "))}</small></span><button type="button" class="btn secondary" data-action="download" data-id="${esc(x.id)}">Ouvrir</button></li>`).join("")}</ul>`:"")
+      +(photos.length?`<ul class="cs-rows">${[...photosByProject].map(([pid,n])=>row(`${n} photo${n>1?"s":""}`,projectTitle(pid)||"Chantier",`<button type="button" class="btn secondary" data-action="project" data-id="${esc(pid)}">Voir le chantier</button>`)).join("")}</ul>`:"")):"";
+    const orders=h.workOrders||[];
+    const signatures=orders.length?section("Bons de travail",`<ul class="cs-rows">${orders.map(x=>row(x.title,[projectTitle(x.project_id),x.customer_signature?`Signé par ${x.customer_signature} le ${day(x.signed_at)}`:"Signature en attente"].filter(Boolean).join(" · "),core().badge(x.customer_signature?"Signé":"En attente"))).join("")}</ul>`):"";
+    const pays=(h.payments||[]).slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
+    const payments=pays.length?section("Paiements reçus",`<ul class="cs-rows">${pays.slice(0,20).map(x=>row(money(x.amount),[day(x.date),x.method,x.invoice?("Facture "+x.invoice):""].filter(Boolean).join(" · "))).join("")}</ul>`):"";
+    host.innerHTML=`<div class="cs-space"><div class="cs-top">${me}${lead}</div>${requests}${reception}${files}${signatures}${payments}</div>`;
   }
 
   async function renderCurrent() {
@@ -167,7 +178,7 @@
   async function render(root) {
     host=root;
     if(profile().role==="client") {
-      root.innerHTML='<section class="p2-center"><div id="p2Body"></div></section>';
+      root.innerHTML='<section class="p2-center cs-center"><div id="p2Body"></div></section>';
       host=root.querySelector("#p2Body");
       return renderCurrent();
     }
