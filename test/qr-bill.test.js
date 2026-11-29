@@ -54,14 +54,59 @@ test("QR payment part sits at the bottom of an A4 page, on the invoice page when
 
 test("QR-bill errors are explained in French", async () => {
   await assert.rejects(
-    () => renderPDF(invoice(1), "invoices", issuer("CH4431999123000889012"), customer, true),
-    /QR-IBAN.*27 chiffres/,
-  );
-  await assert.rejects(
     () =>
       renderPDF(invoice(1, { paymentReference: "210000000003139471430009017" }), "invoices", issuer("CH9300762011623852957"), customer, true),
     /n’est utilisable qu’avec un QR-IBAN/,
   );
   const ok = await renderPDF(invoice(1, { paymentReference: "210000000003139471430009017" }), "invoices", issuer("CH4431999123000889012"), customer, true);
   assert.equal(ok.subarray(0, 4).toString(), "%PDF");
+});
+
+test("a QR-IBAN gets its QR reference from the invoice number; an IBAN pasted with spaces or dashes works", async () => {
+  const D = require("../domain");
+  const { qrData } = require("../finance-pdf");
+  const { isQRReferenceValid } = require("swissqrbill/utils");
+  // No reference entered: the one a QR-IBAN requires is made from the number (27 digits, valid).
+  const data = qrData(invoice(1), issuer("CH44 3199 9123 0008 8901 2"), customer);
+  assert.equal(data.creditor.account, "CH4431999123000889012");
+  assert.match(data.reference, /^0+2026900\d$/, "the invoice number, then the check digit");
+  assert.equal(data.reference.length, 27);
+  assert.ok(isQRReferenceValid(data.reference));
+  assert.equal(data.reference, D.qrReferenceFor("F-2026-900"));
+  const pdf = await renderPDF(invoice(1), "invoices", issuer("CH4431999123000889012"), customer, true);
+  assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
+  // A regular IBAN: no reference is invented; one made for a former QR-IBAN is dropped.
+  assert.equal(qrData(invoice(1), issuer("CH93-0076-2011-6238-5295-7"), customer).reference, undefined);
+  assert.equal(qrData(invoice(1, { paymentReference: D.qrReferenceFor("F-2026-900"), paymentReferenceAuto: true }), issuer("CH9300762011623852957"), customer).reference, undefined);
+  // A reference typed by hand is kept.
+  assert.equal(qrData(invoice(1, { paymentReference: "RF18 5390 0754 7034" }), issuer("CH9300762011623852957"), customer).reference, "RF18539007547034");
+});
+
+test("the IBAN in the billing settings: pasted forms accepted, clear messages, issued invoices completed", () => {
+  const D = require("../domain");
+  const admin = { id: 1, role: "admin", company: "group" };
+  const settings = (iban) => ({ company: "home", street: "Rue Test", zip: "1000", city: "Lausanne", country: "CH", iban, paymentDays: 30 });
+  const save = (d, iban) => D.applyCommand(d, admin, { action: "finance.settings", payload: settings(iban) });
+  let d = D.emptyState();
+  for (const pasted of ["ch93 0076 2011 6238 5295 7", "IBAN: CH93\u00a00076\u200b2011-6238-5295.7", "CH9300762011623852957"])
+    assert.equal(save(d, pasted).result.billing.iban, "CH9300762011623852957", pasted);
+  assert.throws(() => save(d, "DE89 3704 0044 0532 0130 00"), /compte étranger \(DE…\)/);
+  assert.throws(() => save(d, "CH93 0076 2011 6238 5295"), /21 caractères.*en compte 20/);
+  assert.throws(() => save(d, "CH94 0076 2011 6238 5295 7"), /chiffre de contrôle/);
+  assert.equal(save(d, "").result.billing.iban, "");
+  // An invoice issued before the IBAN was entered: its QR takes today's IBAN.
+  d = D.emptyState();
+  d.clients = [{ id: "c1", company: "home", name: "Client", street: "Rue", zip: "1000", city: "Lausanne", country: "CH", email: "c@x.test" }];
+  const inv = D.applyCommand(d, admin, { action: "create", collection: "invoices", payload: { company: "home", clientId: "c1", title: "T", date: "2026-11-20", due: "2026-12-20", lines: [{ description: "x", quantity: 1, unitPrice: 100, vatRate: 0 }] } }).result;
+  D.applyCommand(d, admin, { action: "invoice.issue", payload: { id: inv.id } });
+  assert.equal(inv.issuer.billing?.iban || "", "");
+  save(d, "CH44 3199 9123 0008 8901 2");
+  const issuer = D.issuerFor(d, inv);
+  assert.equal(issuer.billing.iban, "CH4431999123000889012");
+  assert.equal(D.paymentReferenceFor(inv, issuer), D.qrReferenceFor(inv.id));
+  // Issued with a QR-IBAN: the reference is kept on the invoice (to recognise the payment).
+  const second = D.applyCommand(d, admin, { action: "create", collection: "invoices", payload: { company: "home", clientId: "c1", title: "T2", date: "2026-11-20", due: "2026-12-20", lines: [{ description: "x", quantity: 1, unitPrice: 100, vatRate: 0 }] } }).result;
+  D.applyCommand(d, admin, { action: "invoice.issue", payload: { id: second.id } });
+  assert.equal(second.paymentReference, D.qrReferenceFor(second.id));
+  assert.equal(second.paymentReferenceAuto, true);
 });

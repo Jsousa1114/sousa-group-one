@@ -85,7 +85,7 @@ async function sendLogged(db, entry, message) {
 
 // The document, its issuer and its customer as the PDF shows them.
 function financeParts(state, kind, document) {
-  const issuer = document.issuer || D.ref(state, "companies", document.company);
+  const issuer = D.issuerFor(state, document);
   const customer = document.customer || D.ref(state, "clients", document.clientId);
   return { issuer, customer };
 }

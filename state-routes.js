@@ -71,8 +71,8 @@ function routes(db) {
       const state = D.viewState(row.data, req.user);
       const document = state[kind].find((r) => D.same(r.id, id));
       if (!document) D.fail("Document introuvable.", 404);
-      const issuer =
-        document.issuer || D.ref(state, "companies", document.company);
+      // Details missing when it was issued (an IBAN entered later) come from today's settings.
+      const issuer = D.issuerFor(state, document);
       const customer =
         document.customer || D.ref(state, "clients", document.clientId);
       const buffer = await require("./finance-pdf").renderPDF(
