@@ -398,7 +398,7 @@ let goPending = "";
 const STATUS_TONE = {
   ok: ["Payée", "Payé", "Accepté", "Acceptée", "Validée", "Validé", "Approuvée", "Approuvé", "Terminé", "Terminée", "Actif", "Active", "Signé", "Signée", "En service", "Livré", "Livrée", "Encaissé"],
   info: ["Émise", "Émis", "Envoyé", "Envoyée", "En cours", "Planifié", "Planifiée", "Ouvert", "Ouverte", "Confirmé", "Confirmée"],
-  warning: ["À accepter", "À payer", "Demandé", "En attente", "Partiellement payée", "Partiel", "À valider", "Proposé", "Proposée", "En pause", "À relancer", "Pas encore client", "À faire signer"],
+  warning: ["À relier", "À accepter", "À payer", "Demandé", "En attente", "Partiellement payée", "Partiel", "À valider", "Proposé", "Proposée", "En pause", "À relancer", "Pas encore client", "À faire signer"],
   danger: ["En retard", "Refusé", "Refusée", "Annulé", "Annulée", "Rejeté", "Rejetée", "Hors service", "Expiré", "Expirée", "Bloqué", "Bloquée", "Échec"],
 };
 const statusTone = (s) => Object.keys(STATUS_TONE).find((k) => STATUS_TONE[k].includes(String(s ?? "").trim())) || "neutral";
@@ -3376,7 +3376,65 @@ function clientCard(id) {
             .map((x) => `<li class="go-line"><span>${x.label ? `<b>${esc(x.label)}</b> · ` : ""}${esc(C.siteText(x))}</span> ${goButton(C.siteText(x))}</li>`)
             .join("")}</ul>`
         : '<p class="muted">Identique à l’adresse de facturation.</p>'
-    }</section>${c.notes ? `<section><h4>Remarques</h4><p class="preserve-lines">${esc(c.notes)}</p></section>` : ""}<section><h4>Suivi</h4><p>${projects.length} chantier${projects.length > 1 ? "s" : ""} · ${open.length} facture${open.length > 1 ? "s" : ""} ouverte${open.length > 1 ? "s" : ""}${open.length ? " (" + money(open.reduce((t, i) => t + (Number(i.amount) || 0) - (Number(i.paid) || 0), 0)) + ")" : ""}</p></section>${can(createRoles.clients) ? `<div class="form-actions">${btn("Modifier la fiche", "client-edit", id, "primary")}</div>` : ""}</div>`,
+    }</section>${c.notes ? `<section><h4>Remarques</h4><p class="preserve-lines">${esc(c.notes)}</p></section>` : ""}<section><h4>Suivi</h4><p>${projects.length} chantier${projects.length > 1 ? "s" : ""} · ${open.length} facture${open.length > 1 ? "s" : ""} ouverte${open.length > 1 ? "s" : ""}${open.length ? " (" + money(open.reduce((t, i) => t + (Number(i.amount) || 0) - (Number(i.paid) || 0), 0)) + ")" : ""}</p></section>${isGroupAdmin() ? `<section id="clientAccess" class="client-access" data-client="${esc(id)}"><h4>Accès à l’espace client</h4><p class="muted">Chargement…</p></section>` : ""}${can(createRoles.clients) ? `<div class="form-actions">${btn("Modifier la fiche", "client-edit", id, "primary")}</div>` : ""}</div>`,
+  );
+}
+const isGroupAdmin = () => profile?.role === "admin" && profile?.company === "group";
+// The accounts of a client (people who sign in to its space): several people may belong to one
+// client, e.g. the manager and the accountant of a régie.
+async function loadClientAccess(clientId) {
+  // The card may be closed (or the page left) while the accounts load.
+  const host = () => {
+    try {
+      return [...document.querySelectorAll("#clientAccess")].find((el) => el.dataset.client === String(clientId)) || null;
+    } catch {
+      return null;
+    }
+  };
+  if (!host()) return;
+  try {
+    userAccounts = (await api("state/users")).users;
+    const mine = userAccounts.filter((u) => same(u.client_id, clientId));
+    const seen = (u) => (u.disabled ? "compte désactivé" : u.last_login_at ? "dernière connexion le " + new Date(u.last_login_at).toLocaleDateString("fr-CH", { timeZone: "Europe/Zurich" }) : "jamais connecté");
+    if (!host()) return;
+    host().innerHTML = `<h4>Accès à l’espace client</h4>${
+      mine.length
+        ? `<ul class="client-access-list">${mine.map((u) => `<li><span class="ca-main"><b>${esc(u.name)}</b><small>${esc(u.email)} · ${esc(seen(u))}</small></span>${btn("Modifier", "edit-user", u.id)}</li>`).join("")}</ul>`
+        : '<p class="muted">Personne n’a encore accès à l’espace client de ce client.</p>'
+    }<p class="muted">Ces personnes voient les chantiers, devis et factures de ce client. Plusieurs personnes peuvent y avoir accès (ex. la gérance et la comptabilité d’une régie).</p><div class="client-access-actions">${btn("Ajouter une personne", "client-account-new", clientId, "primary")}${btn("Relier un compte existant", "client-account-link", clientId)}</div>`;
+  } catch (e) {
+    if (host()) host().innerHTML = `<h4>Accès à l’espace client</h4><p class="muted">${esc(e.message)}</p>`;
+  }
+}
+// Choose which client file an account belongs to.
+function accountLinkPicker(userId) {
+  const u = userAccounts.find((x) => same(x.id, userId));
+  if (!u) return notice("Compte introuvable : actualisez la page.");
+  const companies = (state.companies || []).filter((c) => c.id !== "group");
+  const groups = companies
+    .map((co) => [co, visible("clients").filter((c) => !c.deletedAt && c.company === co.id).sort((a, b) => String(a.name).localeCompare(String(b.name), "fr"))])
+    .filter(([, list]) => list.length);
+  modal(
+    "Relier à une fiche client",
+    `<div class="link-picker"><p><b>${esc(u.name)}</b> · ${esc(u.email)}</p><p class="muted">Choisissez le client auquel cette personne appartient. Elle verra ses chantiers, devis et factures.</p><label for="linkClient">Fiche client</label><select id="linkClient"><option value="">— Choisir —</option>${groups
+      .map(([co, list]) => `<optgroup label="${esc(co.name)}">${list.map((c) => `<option value="${esc(c.id)}" ${same(c.id, u.client_id) ? "selected" : ""}>${esc(c.name)}${c.city ? " · " + esc(c.city) : ""}</option>`).join("")}</optgroup>`)
+      .join("")}</select><p id="formError" role="alert" class="error"></p><div class="form-actions">${btn("Annuler", "close-modal")}<button type="button" class="btn primary" data-action="account-link-save" data-id="${esc(u.id)}">Relier</button></div></div>`,
+  );
+}
+// The client's existing accounts that could belong to it (other client accounts).
+function clientLinkPicker(clientId) {
+  const c = find("clients", clientId);
+  if (!c) return;
+  const others = userAccounts.filter((u) => u.role === "client" && !u.employee_id && !same(u.client_id, clientId));
+  modal(
+    "Relier un compte · " + c.name,
+    `<div class="link-picker">${
+      others.length
+        ? `<p class="muted">Comptes clients déjà créés. Celui que vous reliez appartiendra à « ${esc(c.name)} ».</p><ul class="client-access-list">${others
+            .map((u) => `<li><span class="ca-main"><b>${esc(u.name)}</b><small>${esc(u.email)} · ${esc(u.client_id ? "actuellement : " + (name("clients", u.client_id) || "autre client") : "sans fiche client")}</small></span><button type="button" class="btn primary" data-action="account-link-do" data-id="${esc(u.id + ":" + clientId)}">Relier</button></li>`)
+            .join("")}</ul>`
+        : '<p class="muted">Aucun autre compte client n’existe. Utilisez « Ajouter une personne » pour lui créer un accès.</p>'
+    }<div class="form-actions">${btn("Retour", "client-card", clientId)}</div></div>`,
   );
 }
 function clientEdit(id) {
@@ -3970,14 +4028,16 @@ const accountKind = (u) => (u.role === "client" ? "clients" : "team");
 function accountLink(u) {
   if (u.employee_id) return "Fiche salarié : " + (name("employees", u.employee_id) || u.employee_id);
   if (u.client_id) return "Fiche client : " + (name("clients", u.client_id) || u.client_id);
-  return "Sans fiche";
+  return u.role === "client" ? "Sans fiche client : à relier" : "Sans fiche";
 }
 function accountRow(u) {
   const photo = state.employees.find((e) => same(e.id, u.employee_id))?.photo;
   const seen = u.last_login_at ? "Dernière connexion le " + new Date(u.last_login_at).toLocaleDateString("fr-CH", { timeZone: "Europe/Zurich" }) : "Jamais connecté";
   const where = [accountLink(u), name("companies", u.company)].filter(Boolean).join(" · ");
   const self = same(u.id, profile.id);
+  const orphan = u.role === "client" && !u.client_id;
   const more = [
+    u.role === "client" && !orphan ? btn("Changer de fiche client", "account-link-pick", u.id) : "",
     btn("Réinitialiser le mot de passe", "reset-password", u.id),
     !self ? (u.disabled ? btn("Réactiver", "enable-user", u.id) : btn("Désactiver", "disable-user", u.id, "danger")) : "",
     !self ? btn("Supprimer", "delete-user", u.id, "danger") : "",
@@ -3986,8 +4046,8 @@ function accountRow(u) {
   return `<article class="acc-row ${u.disabled ? "is-disabled" : ""}" data-acc-kind="${accountKind(u)}" data-acc-disabled="${u.disabled ? 1 : 0}" data-search="${esc(search)}">
     ${photo ? `<img class="person-list-photo" src="${esc(photo)}" alt="" width="40" height="40" loading="lazy">` : `<span class="person-list-photo person-list-initial" aria-hidden="true">${esc(String(u.name || "?").slice(0, 1).toUpperCase())}</span>`}
     <div class="acc-main"><b>${esc(u.name)}${self ? ' <small class="muted">(vous)</small>' : ""}</b><a href="mailto:${esc(u.email)}">${esc(u.email)}</a></div>
-    <div class="acc-meta"><span class="acc-tags">${badge(roles[u.role] || u.role)}${u.disabled ? badge("Désactivé") : ""}</span><small>${esc(where)}</small><small class="muted">${esc(seen)}</small></div>
-    <div class="acc-actions">${btn("Modifier", "edit-user", u.id, "secondary")}<details class="acc-more"><summary aria-label="Plus d’actions pour ${esc(u.name)}">${uiIcon("more")}</summary><div class="acc-more-menu">${more}</div></details></div>
+    <div class="acc-meta"><span class="acc-tags">${badge(roles[u.role] || u.role)}${u.disabled ? badge("Désactivé") : ""}${orphan ? badge("À relier") : ""}</span><small>${esc(where)}</small><small class="muted">${esc(seen)}</small></div>
+    <div class="acc-actions">${orphan ? btn("Relier à une fiche client", "account-link-pick", u.id, "primary") : btn("Modifier", "edit-user", u.id, "secondary")}<details class="acc-more"><summary aria-label="Plus d’actions pour ${esc(u.name)}">${uiIcon("more")}</summary><div class="acc-more-menu">${more}</div></details></div>
   </article>`;
 }
 function accountListHtml(list, withTools) {
@@ -4286,6 +4346,8 @@ function userForm(link) {
     typeLabel = typeChoice.labels[0],
     typeHelp = typeChoice.nextElementSibling;
   $("f_company").after(typeLabel, typeChoice, typeHelp);
+  // The role right after the company: « Client » then shows which client the person belongs to.
+  $("f_company").after($("f_role").labels[0], $("f_role"));
   $("f_employeeId").options[0].textContent = "Créer une nouvelle fiche salarié";
   $("f_employeeId").labels[0].textContent = "Fiche salarié";
   $("f_employeeId").insertAdjacentHTML(
@@ -4303,8 +4365,13 @@ function userForm(link) {
       .map(field)
       .join("")}</fieldset>`,
   );
-  $("f_clientId").options[0].textContent = "Créer une nouvelle fiche client";
-  $("f_clientId").labels[0].textContent = "Fiche client";
+  $("f_clientId").options[0].textContent = "Nouvelle fiche client (pas encore dans la liste)";
+  $("f_clientId").labels[0].textContent = "Client auquel cette personne appartient";
+  // The clients sorted by name, each marked with its company (to show only that company's).
+  const clientOptions = [...$("f_clientId").options].slice(1);
+  for (const o of clientOptions) o.dataset.company = find("clients", o.value)?.company || "";
+  clientOptions.sort((a, b) => a.textContent.localeCompare(b.textContent, "fr")).forEach((o) => $("f_clientId").append(o));
+  $("f_clientId").insertAdjacentHTML("afterend", '<p id="clientIdHelp" class="muted">Choisissez la fiche existante (ex. la régie) : la personne verra ses chantiers, devis et factures. Plusieurs personnes peuvent appartenir au même client.</p>');
   $("f_clientId").insertAdjacentHTML(
     "afterend",
     `<fieldset id="newClientFields"><legend>Informations du nouveau client</legend><p>Le nom, l’e-mail et l’entreprise du compte seront repris dans la fiche client.</p>${[
@@ -4363,6 +4430,14 @@ function syncUserForm() {
   c.labels[0].classList.toggle("hidden", !client);
   if (!employee) e.value = "";
   if (!client) c.value = "";
+  // A client account is never an employee's: the question is hidden.
+  const typeChoice = $("f_isEmployee");
+  for (const el of [typeChoice, typeChoice.labels[0], typeChoice.nextElementSibling]) el?.classList.toggle("hidden", client);
+  $("clientIdHelp")?.classList.toggle("hidden", !client);
+  // Only the clients of the company chosen (all of them for the group).
+  const co = $("f_company").value;
+  for (const o of [...c.options].slice(1)) o.hidden = !!co && co !== "group" && o.dataset.company !== co;
+  if (c.selectedOptions[0]?.hidden) c.value = "";
   const fields = $("newEmployeeFields"),
     createEmployee = employee && !e.value;
   fields.disabled = !createEmployee;
@@ -4443,6 +4518,11 @@ document.addEventListener("change", (e) => {
       else if ($("f_role").value === "employee") $("f_role").value = "manager";
     } else if (e.target.value === "employee") $("f_isEmployee").value = "yes";
     else if (e.target.value === "client") $("f_isEmployee").value = "no";
+    // A client chosen: the account belongs to that client's company.
+    if (e.target.id === "f_clientId" && e.target.value) {
+      const co = find("clients", e.target.value)?.company;
+      if (co) $("f_company").value = co;
+    }
     syncUserForm();
   }
   if (
@@ -4878,6 +4958,35 @@ document.addEventListener("click", async (e) => {
       if (ASSET_KINDS.includes(kind)) (a === "asset-open" ? assetModal : assetFilesForm)(kind, rest.join(":"));
     } else if (a === "client-card") {
       clientCard(id);
+      loadClientAccess(id);
+    } else if (a === "client-account-new") {
+      const c = find("clients", id);
+      userForm("clients:" + id);
+      $("modalTitle").textContent = "Ajouter une personne · " + (c?.name || "");
+      // A second person: their own name and e-mail (the file's e-mail may already sign in).
+      if (userAccounts.some((u) => same(u.client_id, id) || String(u.email).toLowerCase() === String(c?.email || "").toLowerCase())) {
+        $("f_name").value = "";
+        $("f_email").value = "";
+      }
+      $("f_name").focus();
+    } else if (a === "client-account-link") {
+      clientLinkPicker(id);
+    } else if (a === "account-link-pick") {
+      accountLinkPicker(id);
+    } else if (a === "account-link-do" || a === "account-link-save") {
+      const [userId, chosen] = a === "account-link-do" ? id.split(":") : [id, $("linkClient")?.value];
+      if (!chosen) {
+        if ($("formError")) $("formError").textContent = "Choisissez une fiche client.";
+        return;
+      }
+      const out = await mutate("link", { id: Number(userId), clientId: chosen }, null, "state/users/link-client");
+      if (out) {
+        toast("Compte relié à « " + (name("clients", chosen) || "la fiche client") + " ».");
+        if (a === "account-link-do") {
+          clientCard(chosen);
+          loadClientAccess(chosen);
+        } else if (page === "users" || page === "employees") loadUsers();
+      }
     } else if (a === "site-add") {
       const rows = b.closest(".site-list").querySelector(".site-rows");
       rows.insertAdjacentHTML("beforeend", siteRow({}));
