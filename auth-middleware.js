@@ -67,6 +67,17 @@ function auth(db) {
         req.user.permission_grants = [];
         req.user.permission_denials = [];
       }
+      // Prices of the material in stock: direction, administration and managers (« Responsable »),
+      // unless a person's permissions say otherwise (Centre de gestion → Permissions).
+      req.user.stock_prices = ["admin", "direction", "manager"].includes(req.user.role);
+      try {
+        const row = (await db.query("SELECT grants,denials FROM pro_user_permissions WHERE user_id=$1", [u.id])).rows[0];
+        if ((row?.grants || []).includes("stock.prices")) req.user.stock_prices = true;
+        if ((row?.denials || []).includes("stock.prices")) req.user.stock_prices = false;
+      } catch (error) {
+        if (error?.code !== "42P01") throw error;
+      }
+      if (req.user.role === "client") req.user.stock_prices = false;
       req.authClaims = claims;
       next();
     } catch (e) {
@@ -91,5 +102,6 @@ const profile = (u) => ({
   client_id: u.client_id,
   permission_grants: u.permission_grants || [],
   permission_denials: u.permission_denials || [],
+  stock_prices: !!u.stock_prices,
 });
 module.exports = { auth, profile };

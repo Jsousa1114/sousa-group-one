@@ -2425,7 +2425,9 @@ function personListName(person, photo = "") {
   return `<span class="person-list-name">${photo ? `<img class="person-list-photo" src="${esc(photo)}" alt="" width="40" height="40" loading="lazy">` : `<span class="person-list-photo person-list-initial" aria-hidden="true">${esc(label.slice(0, 1).toUpperCase())}</span>`}<span>${esc(label)}</span></span>`;
 }
 function genericPage(k) {
-  const cols = columns[k] || [];
+  let cols = columns[k] || [];
+  const withPhotos = ASSET_KINDS.includes(k);
+  if (k === "inventory") cols = profile.stock_prices ? [...cols, ["stockValue", "Valeur du stock"]] : cols.filter(([f]) => !["buy", "sell"].includes(f));
   return (
     heading(
       menus[k][0],
@@ -2440,8 +2442,10 @@ function genericPage(k) {
         : "") + btn("Exporter CSV", "export", k),
     ) +
     (k === "suppliers" ? '<div id="supplierCatalog"></div>' : "") +
+    (k === "inventory" ? stockSummary() : "") +
     table(
       [
+        ...(withPhotos ? ["Photo"] : []),
         ...cols.map((c) => c[1]),
         ...(recordDeleteRoles[k] && can(recordDeleteRoles[k])
           ? ["Actions"]
@@ -2450,8 +2454,11 @@ function genericPage(k) {
         ...(k === "clients" && can(createRoles.clients) ? ["Actions"] : []),
       ],
       visible(k).map((r) => [
+        ...(withPhotos ? [assetThumb(k, r)] : []),
         ...cols.map(([f]) =>
-          k === "clients" && ["name", "email", "phone"].includes(f)
+          f === "stockValue"
+            ? money(stockValue(r))
+            : k === "clients" && ["name", "email", "phone"].includes(f)
             ? clientCell(r, f)
             : k === "expenses" && ["project", "vatInfo"].includes(f)
             ? expenseCell(r, f)
@@ -3157,10 +3164,14 @@ async function fileForUpload(file) {
   });
   return { name: name.slice(0, 200), mime: type, content };
 }
-// Several files in a row, each with the revision the previous one returned.
-async function uploadToProject(projectId, files, { visibility = "team", prefix = "", onProgress } = {}) {
+// Several files in a row, each with the revision the previous one returned. « target »:
+// { company, project } or { company, assetKind, assetId }.
+async function uploadToProject(projectId, files, options = {}) {
   const project = find("projects", projectId);
   if (!project) throw new Error("Chantier introuvable.");
+  return uploadDocuments({ company: project.company, project: project.id }, files, options);
+}
+async function uploadDocuments(target, files, { visibility = "team", prefix = "", onProgress } = {}) {
   let rev = revision,
     done = 0;
   try {
@@ -3169,7 +3180,7 @@ async function uploadToProject(projectId, files, { visibility = "team", prefix =
       if (prefix) ready.name = (prefix + ready.name).slice(0, 200);
       const out = await api("state/documents", {
         action: "document",
-        payload: { company: project.company, project: project.id, visibility, ...ready },
+        payload: { ...target, visibility, ...ready },
         revision: rev,
         requestId: crypto.randomUUID(),
       });
@@ -3221,6 +3232,87 @@ function previewChosenFiles(input) {
         .join("")}</ul>`
     : "";
   box.querySelectorAll("img[data-preview]").forEach((img, i) => (img.src = URL.createObjectURL(files.filter((x) => x.type.startsWith("image/"))[i])));
+}
+// ---- Material, tools, vehicles: photos on each, and the value of the stock ----
+const ASSET_KINDS = ["inventory", "tools", "vehicles"];
+const assetTitle = (k, r) => (k === "vehicles" ? [r.plate, [r.brand, r.model].filter(Boolean).join(" ")].filter(Boolean).join(" · ") : r.name || r.sku || r.id);
+const assetDocs = (k, id) => (state.documents || []).filter((d) => d.assetKind === k && same(d.assetId, id) && !d.deletedAt);
+const stockValue = (r) => (Number(r.stock) || 0) * (Number(r.buy) || 0);
+function assetThumb(k, r) {
+  const photos = assetDocs(k, r.id).filter(isPhoto);
+  const label = photos.length ? `Voir les photos de ${assetTitle(k, r)}` : `Ajouter une photo à ${assetTitle(k, r)}`;
+  return `<button type="button" class="asset-thumb${photos.length ? "" : " empty"}" data-action="asset-open" data-id="${esc(k + ":" + r.id)}" title="${esc(label)}" aria-label="${esc(label)}">${
+    photos.length ? `<img data-doc-thumb="${esc(photos[0].id)}" alt="">${photos.length > 1 ? `<span class="asset-count">${photos.length}</span>` : ""}` : uiIcon("camera")
+  }</button>`;
+}
+function stockSummary() {
+  if (!profile.stock_prices) return "";
+  const items = visible("inventory");
+  const total = items.reduce((t, r) => t + stockValue(r), 0);
+  const low = items.filter((r) => Number(r.min) > 0 && Number(r.stock) <= Number(r.min)).length;
+  return `<div class="asset-summary"><div><span>Valeur du stock</span><b>${money(total)}</b><small>au prix d’achat, hors TVA</small></div><div><span>Articles</span><b>${items.length}</b></div><div><span>Sous le minimum</span><b>${low}</b></div></div>`;
+}
+function assetModal(k, id) {
+  const r = find(k, id);
+  if (!r) return;
+  const docs = assetDocs(k, id);
+  const photos = docs.filter(isPhoto);
+  const others = docs.filter((d) => !isPhoto(d));
+  const canDelete = (d) => can([...ops, "hr", "accounting"]) || same(d.uploadedBy, profile.id);
+  const who = r.employeeId ? name("employees", r.employeeId) : "Non attribué";
+  const facts =
+    k === "inventory"
+      ? [
+          ["Référence", r.sku],
+          ["Catégorie", r.category],
+          ["En stock", `${r.stock ?? 0} ${r.unit || ""}`],
+          ["Minimum", r.min ? `${r.min} ${r.unit || ""}` : ""],
+          ...(profile.stock_prices ? [["Prix d’achat", money(r.buy), true], ["Prix de vente", money(r.sell), true], ["Valeur du stock", money(stockValue(r)), true]] : []),
+        ]
+      : k === "tools"
+        ? [["N° de série", r.serial], ["Attribué à", who], ["État", r.status]]
+        : [["Plaque", r.plate], ["Marque", r.brand], ["Modèle", r.model], ["Kilométrage", r.km ? `${Number(r.km).toLocaleString("fr-CH")} km` : ""], ["Prochain entretien", r.service ? date(r.service) : ""], ["Attribué à", who]];
+  modal(
+    assetTitle(k, r),
+    `<div class="pj-sheet asset-sheet" data-asset="${esc(k + ":" + id)}">
+      <dl class="asset-facts">${facts
+        .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== "")
+        .map(([label, v, amount]) => `<div><dt>${esc(label)}</dt><dd>${amount ? v : esc(v)}</dd></div>`)
+        .join("")}${r.company ? `<div><dt>Entreprise</dt><dd>${esc(name("companies", r.company))}</dd></div>` : ""}</dl>
+      ${profile.role !== "client" ? `<section class="pj-add" aria-label="Ajouter des photos"><span class="pj-add-title">${uiIcon("camera")} Photos</span><div class="pj-add-buttons"><button type="button" class="pj-add-btn" data-action="asset-photos" data-id="${esc(k + ":" + id)}">${uiIcon("plus")}<span>Ajouter des photos</span></button></div></section>` : ""}
+      <section class="pj-section"><div class="pj-section-head"><h3>Photos <span class="pj-count">${photos.length}</span></h3></div>${
+        photos.length
+          ? `<ul class="pj-photos">${photos
+              .map(
+                (d) =>
+                  `<li><button type="button" class="pj-photo" data-action="photo-open" data-id="${esc(d.id)}" title="${esc(d.name)}"><img data-doc-thumb="${esc(d.id)}" alt="${esc(d.name)}"></button>${canDelete(d) ? `<button type="button" class="pj-icon-btn pj-photo-del" data-action="record-delete" data-id="documents:${esc(d.id)}" title="Supprimer ${esc(d.name)}" aria-label="Supprimer ${esc(d.name)}">${uiIcon("trash")}</button>` : ""}</li>`,
+              )
+              .join("")}</ul>`
+          : '<p class="muted">Aucune photo pour l’instant.</p>'
+      }</section>
+      ${
+        others.length
+          ? `<section class="pj-section"><div class="pj-section-head"><h3>Documents <span class="pj-count">${others.length}</span></h3></div><ul class="pj-list">${others
+              .map(
+                (d) =>
+                  `<li><span class="pj-file-icon">${uiIcon("file")}</span><span class="pj-list-main"><b>${esc(d.name)}</b><small>${d.createdAt ? date(d.createdAt) : ""}</small></span><span class="pj-list-actions"><button type="button" class="btn secondary" data-action="download" data-id="${esc(d.id)}">Télécharger</button>${canDelete(d) ? `<button type="button" class="pj-icon-btn" data-action="record-delete" data-id="documents:${esc(d.id)}" aria-label="Supprimer ${esc(d.name)}">${uiIcon("trash")}</button>` : ""}</span></li>`,
+              )
+              .join("")}</ul></section>`
+          : ""
+      }
+    </div>`,
+  );
+}
+function assetFilesForm(k, id) {
+  const r = find(k, id);
+  if (!r) return;
+  formShell(
+    [],
+    "asset-files",
+    `<input type="hidden" name="assetKind" value="${esc(k)}"><input type="hidden" name="assetId" value="${esc(id)}"><p class="pj-form-project">${uiIcon(k === "vehicles" ? "go" : "archive")}<span>${esc(assetTitle(k, r))}</span></p><input id="f_files" class="pj-file-input" name="files" type="file" multiple accept="image/*,application/pdf"><label class="pj-drop" for="f_files">${uiIcon("camera")}<b>Prendre ou choisir des photos</b><span>Plusieurs à la fois. Elles sont réduites automatiquement pour l’envoi.</span></label><div id="projectFilesPreview" class="pj-preview" aria-live="polite"></div>`,
+    "Photos · " + assetTitle(k, r),
+  );
+  $("entityForm").querySelector('button[type="submit"]').textContent = "Envoyer";
 }
 // The project sheet (« Chantiers » → « Ouvrir »): what it is, where, who, what to do next.
 function projectTile(label, icon, attrs, kind = "") {
@@ -4261,6 +4353,7 @@ document.addEventListener("click", async (e) => {
       }
     } else if (a === "record-delete") {
       const sheet = b.closest(".pj-sheet")?.dataset.project;
+      const assetSheet = b.closest(".asset-sheet")?.dataset.asset;
       const split = id.indexOf(":"),
         kind = id.slice(0, split),
         rid = id.slice(split + 1);
@@ -4278,6 +4371,10 @@ document.addEventListener("click", async (e) => {
           await refresh();
           toast("Élément déplacé dans la corbeille.");
           if (sheet && find("projects", sheet)) projectModal(sheet);
+          if (assetSheet) {
+            const [kind, ...rest] = assetSheet.split(":");
+            if (find(kind, rest.join(":"))) assetModal(kind, rest.join(":"));
+          }
         } else {
           const result = await mutate("record.delete", { kind, id: rid });
           if (result)
@@ -4298,6 +4395,9 @@ document.addEventListener("click", async (e) => {
       expenseForm(null, { project: id, returnProject: id, returnView: b.dataset.return || "" });
     } else if (a === "photo-open") {
       showPhoto(id);
+    } else if (a === "asset-open" || a === "asset-photos") {
+      const [kind, ...rest] = String(id).split(":");
+      if (ASSET_KINDS.includes(kind)) (a === "asset-open" ? assetModal : assetFilesForm)(kind, rest.join(":"));
     } else if (a === "client-card") {
       clientCard(id);
     } else if (a === "site-add") {
@@ -4734,6 +4834,27 @@ document.addEventListener("submit", async (e) => {
         submit.disabled = false;
       }
       backToProject(p.project, f.dataset.returnView);
+      return;
+    }
+    if (k === "asset-files") {
+      const files = [...(f.elements.files?.files || [])];
+      if (!files.length) throw new Error("Choisissez au moins une photo.");
+      const item = find(p.assetKind, p.assetId);
+      if (!item) throw new Error("Élément introuvable.");
+      const submit = f.querySelector('button[type="submit"]');
+      const status = $("projectFilesPreview");
+      pending = true;
+      submit.disabled = true;
+      try {
+        const done = await uploadDocuments({ company: item.company, assetKind: p.assetKind, assetId: item.id }, files, {
+          onProgress: (n, t) => status?.firstElementChild && (status.firstElementChild.textContent = `Envoyé : ${n} sur ${t}…`),
+        });
+        toast(`${done} photo${done > 1 ? "s" : ""} ajoutée${done > 1 ? "s" : ""}.`);
+      } finally {
+        pending = false;
+        submit.disabled = false;
+      }
+      assetModal(p.assetKind, p.assetId);
       return;
     }
     if (k === "expenses" || k === "expense.update") {

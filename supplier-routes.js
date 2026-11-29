@@ -135,7 +135,7 @@ function routes(db) {
             .filter((r) => r.s > 0)
             .sort((a, b) => b.s - a.s)
             .slice(0, 12)
-            .map(({ x }) => ({ id: x.id, company: x.company, sku: x.sku || "", name: x.name || "", stock: Number(x.stock) || 0, min: Number(x.min) || 0, unit: x.unit || "", buy: Number(x.buy) || 0, sell: Number(x.sell) || 0 }))
+            .map(({ x }) => ({ id: x.id, company: x.company, sku: x.sku || "", name: x.name || "", stock: Number(x.stock) || 0, min: Number(x.min) || 0, unit: x.unit || "", ...(D.stockPricesVisible(req.user) ? { buy: Number(x.buy) || 0, sell: Number(x.sell) || 0 } : {}) }))
         : [];
       res.json({
         search,
