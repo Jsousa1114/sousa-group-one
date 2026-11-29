@@ -99,6 +99,7 @@ function createApp(db = pool) {
   app.use("/api/reviews-public", require("./review-routes").publicRoutes(db));
   app.use("/api/reviews", require("./review-routes").routes(db));
   app.use("/api/pro", require("./pro-routes").routes(db));
+  app.use("/api/stock", require("./stock-routes").routes(db));
   app.use("/api/mail-public", require("./mail-routes").publicRoutes(db));
   app.use("/api/mail", require("./mail-routes").routes(db));
   app.use("/api/webmail", require("./webmail-routes").routes(db));
@@ -125,6 +126,7 @@ function createApp(db = pool) {
     "p2-center.js",
     "pro-suite.js",
     "repair-suite.js",
+    "stock-suite.js",
     "mail-center.js",
     "webmail-center.js",
     "webmail.css",

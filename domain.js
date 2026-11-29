@@ -370,11 +370,18 @@ function viewState(data, u) {
             ),
           ),
     );
+  // The prices of a repair's material only for those who may see stock prices.
+  const priced = stockPricesVisible(u);
   v.projects = d.projects
     .filter(
       (p) =>
         canProject(d, u, p) ||
         (u.role === "hr" && !p.deletedAt && inCompany(u, p.company)),
+    )
+    .map((p) =>
+      priced || !p.repair?.items?.length
+        ? p
+        : { ...p, repair: { ...p.repair, items: p.repair.items.map(({ cost, sell, ...it }) => it) } },
     )
     .map((p) =>
       u.role === "client" || u.role === "employee" || u.role === "hr"
@@ -589,7 +596,7 @@ function finishProject(d, u, project, now) {
           action: "create",
           collection: "invoices",
           payload: {
-            ...(q || (project.kind === "repair" ? repairInvoiceDraft(project) : {
+            ...(q || (project.kind === "repair" ? repairInvoiceDraft(project, d) : {
               title: project.title,
               lines: [
                 {
@@ -786,12 +793,28 @@ function repairReport(p, current = {}) {
 const REPAIR_SIGNATURE = ["signedAt", "signedBy", "documentId"];
 // The draft invoice of a finished repair: the lines to price (the work, the hours on site) and
 // what was done, the place and the régie's reference printed on it.
-function repairInvoiceDraft(project) {
+function repairInvoiceDraft(project, d = null) {
   const r = project.repair || {};
+  // VAT when the company has a VAT number, else none (the lines can be changed in the draft).
+  const vatRate = d && (d.companies || []).find((c) => same(c.id, project.company))?.billing?.vatNumber ? 8.1 : 0;
   const day = r.date ? r.date.split("-").reverse().join(".") : "";
   const minutes = r.arrival && r.departure ? Number(r.departure.slice(0, 2)) * 60 + Number(r.departure.slice(3)) - (Number(r.arrival.slice(0, 2)) * 60 + Number(r.arrival.slice(3))) : 0;
-  const lines = [{ description: `Dépannage${day ? " du " + day : ""}${r.work ? " — " + r.work.split("\n")[0].slice(0, 160) : ""}`, quantity: 1, unitPrice: 0, vatRate: 0 }];
-  if (minutes > 0) lines.push({ description: `Main-d’œuvre sur place (${r.arrival}–${r.departure})`, quantity: Math.round((minutes / 60) * 100) / 100, unitPrice: 0, vatRate: 0 });
+  const lines = [{ description: `Dépannage${day ? " du " + day : ""}${r.work ? " — " + r.work.split("\n")[0].slice(0, 160) : ""}`, quantity: 1, unitPrice: 0, vatRate }];
+  if (minutes > 0) lines.push({ description: `Main-d’œuvre sur place (${r.arrival}–${r.departure})`, quantity: Math.round((minutes / 60) * 100) / 100, unit: "h", unitPrice: 0, vatRate });
+  // The material used: from the stock at its sale price, bought at its purchase price (the
+  // markup can then be applied in the draft); the purchase price is kept for the team.
+  for (const it of r.items || []) {
+    const cost = Math.round(Number(it.cost || 0) * 100) / 100;
+    const price = it.source === "stock" && Number(it.sell) > 0 ? Number(it.sell) : cost;
+    lines.push({
+      description: String(it.name || "Matériel").slice(0, 500),
+      quantity: Number(it.quantity) || 1,
+      unit: String(it.unit || "pce").slice(0, 30),
+      unitPrice: Math.round(price * 100) / 100,
+      vatRate,
+      ...(cost > 0 ? { cost, ...(price >= cost && price / cost - 1 <= 10 ? { markup: Math.round((price / cost - 1) * 1000) / 10 } : {}) } : {}),
+    });
+  }
   return {
     title: project.title,
     lines,
@@ -1774,6 +1797,27 @@ function applyCommand(
     if (k === "invoices") {
       const client = d.clients.find((c) => same(c.id, r.clientId));
       if (client?.status === "Prospect") client.status = "Actif";
+    }
+    result = r;
+  } else if (action === "inventory.update") {
+    // An article of the stock changed (its quantity changes through entries, take-outs and counts).
+    const r = ref(d, "inventory", p.id);
+    if (!privileged(u, OPS) || r.deletedAt || !inCompany(u, r.company)) fail("Modification de l’article non autorisée.", 403);
+    const sku = text(p.sku ?? r.sku, "Référence", 60);
+    if (d.inventory.some((x) => !same(x.id, r.id) && !x.deletedAt && x.company === r.company && x.sku === sku))
+      fail("Cette référence existe déjà dans le stock de l’entreprise.");
+    Object.assign(r, {
+      sku,
+      name: text(p.name ?? r.name, "Nom"),
+      category: text(p.category ?? r.category ?? "", "Catégorie", 100, true),
+      unit: text(p.unit ?? r.unit, "Unité", 20),
+      min: num(p.min ?? r.min ?? 0, "Minimum"),
+      updatedAt: now,
+    });
+    // Prices only by those who may see them.
+    if (stockPricesVisible(u)) {
+      if (p.buy !== undefined) r.buy = num(p.buy, "Prix achat");
+      if (p.sell !== undefined) r.sell = num(p.sell, "Prix vente");
     }
     result = r;
   } else if (action === "repair.create") {

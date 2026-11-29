@@ -1317,4 +1317,4 @@ function routes(db) {
   return router;
 }
 
-module.exports = { routes, ensureSchema, PERMISSIONS, DEFAULT_PERMISSION_KEYS, hasPermission };
+module.exports = { routes, ensureSchema, PERMISSIONS, DEFAULT_PERMISSION_KEYS, hasPermission, withStateWrite, stateContext };
