@@ -586,7 +586,7 @@ function finishProject(d, u, project, now) {
           action: "create",
           collection: "invoices",
           payload: {
-            ...(q || {
+            ...(q || (project.kind === "repair" ? repairInvoiceDraft(project) : {
               title: project.title,
               lines: [
                 {
@@ -597,7 +597,7 @@ function finishProject(d, u, project, now) {
                 },
               ],
               scope: project.description,
-            }),
+            })),
             company: project.company,
             clientId: project.clientId,
             project: project.id,
@@ -665,6 +665,143 @@ function expenseAmounts(p, current = {}) {
   const ht = mode === "excluded" ? entered : Math.round(entered / (1 + rate / 100));
   return { amount: fromCents(ttc), amountHT: fromCents(ht), vat: fromCents(ttc - ht), vatRate: rate, vatMode: mode };
 }
+// ---------------------------------------------------------------------------
+// Repairs (« dépannages »): a small job at a tenant's, often for a régie that is not a client
+// yet. The régie is then recorded as a prospect client; the job is a chantier with
+// « kind: repair » and a work report the resident signs on site.
+// ---------------------------------------------------------------------------
+const PHONE_CHARS = /[^\d\s+().\/-]/;
+function optionalPhone(v, name) {
+  const s = text(v, name, 40, true);
+  if (s && (s.replace(/\D/g, "").length < 3 || PHONE_CHARS.test(s))) fail(`${name} invalide.`);
+  return s;
+}
+function optionalTime(v, name) {
+  if (v == null || String(v).trim() === "") return "";
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v))) fail(`${name} invalide (HH:MM).`);
+  return String(v);
+}
+function zurichDay(now) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich" }).format(new Date(now));
+}
+// What the person on site fills in (all optional until the signature).
+function repairReport(p, current = {}) {
+  const pick = (key, fn) => (p[key] === undefined ? current[key] ?? "" : fn(p[key]));
+  const out = {
+    requesterContact: pick("requesterContact", (v) => text(v, "Personne de contact", 200, true)),
+    requesterReference: pick("requesterReference", (v) => text(v, "Référence de la régie", 120, true)),
+    unit: pick("unit", (v) => text(v, "Appartement / étage", 120, true)),
+    residentName: pick("residentName", (v) => text(v, "Nom du résident", 200, true)),
+    residentPhone: pick("residentPhone", (v) => optionalPhone(v, "Téléphone du résident")),
+    problem: pick("problem", (v) => text(v, "Problème signalé", 3000, true)),
+    date: pick("date", (v) => (String(v || "").trim() ? iso(v) : "")),
+    arrival: pick("arrival", (v) => optionalTime(v, "Heure d’arrivée")),
+    departure: pick("departure", (v) => optionalTime(v, "Heure de départ")),
+    work: pick("work", (v) => text(v, "Travail effectué", 5000, true)),
+    materials: pick("materials", (v) => text(v, "Matériel utilisé", 3000, true)),
+    remarks: pick("remarks", (v) => text(v, "Remarques", 3000, true)),
+  };
+  if (out.arrival && out.departure && out.departure <= out.arrival) fail("L’heure de départ doit suivre l’heure d’arrivée.");
+  return out;
+}
+const REPAIR_SIGNATURE = ["signedAt", "signedBy", "documentId"];
+// The draft invoice of a finished repair: the lines to price (the work, the hours on site) and
+// what was done, the place and the régie's reference printed on it.
+function repairInvoiceDraft(project) {
+  const r = project.repair || {};
+  const day = r.date ? r.date.split("-").reverse().join(".") : "";
+  const minutes = r.arrival && r.departure ? Number(r.departure.slice(0, 2)) * 60 + Number(r.departure.slice(3)) - (Number(r.arrival.slice(0, 2)) * 60 + Number(r.arrival.slice(3))) : 0;
+  const lines = [{ description: `Dépannage${day ? " du " + day : ""}${r.work ? " — " + r.work.split("\n")[0].slice(0, 160) : ""}`, quantity: 1, unitPrice: 0, vatRate: 0 }];
+  if (minutes > 0) lines.push({ description: `Main-d’œuvre sur place (${r.arrival}–${r.departure})`, quantity: Math.round((minutes / 60) * 100) / 100, unitPrice: 0, vatRate: 0 });
+  return {
+    title: project.title,
+    lines,
+    site: [project.address, r.unit, r.residentName ? "Résident : " + r.residentName : ""].filter(Boolean).join(", ").slice(0, 300),
+    scope: [r.requesterReference ? "Votre référence : " + r.requesterReference : "", r.problem ? "Problème signalé : " + r.problem : "", r.work ? "Travail effectué : " + r.work : "", r.materials ? "Matériel utilisé : " + r.materials : ""].filter(Boolean).join("\n\n").slice(0, 5000),
+  };
+}
+function createRepair(d, u, p, now) {
+  if (!privileged(u, OPS)) fail("Seuls l’administration, la direction et les responsables ouvrent un dépannage.", 403);
+  const c = company(d, u, p.company);
+  let client;
+  if (p.clientId) {
+    client = ref(d, "clients", p.clientId);
+    if (client.deletedAt) fail("Client supprimé.");
+    if (client.company && client.company !== c) fail("Le client appartient à une autre entreprise.");
+  } else {
+    // Who sends us: a régie (or an owner) that is not a client yet.
+    const q = p.requester || {};
+    let contacts;
+    try {
+      contacts = Contacts.normalize({ email: q.email || "", phone: q.phone || "" }, null, { requireEmail: false });
+    } catch (e) {
+      fail(e.message);
+    }
+    client = {
+      id: randomUUID(),
+      createdAt: now,
+      name: text(q.name, "Nom de la régie"),
+      company: c,
+      ...contacts,
+      street: text(q.street, "Rue", 200, true),
+      buildingNumber: "",
+      zip: text(q.zip, "Code postal", 20, true),
+      city: text(q.city, "Localité", 100, true),
+      country: "CH",
+      type: text(q.type || "Régie", "Type", 80, true),
+      notes: `Créée depuis un dépannage le ${zurichDay(now).split("-").reverse().join(".")} — pas encore cliente.`,
+      sites: [],
+      status: "Prospect",
+    };
+    d.clients.push(client);
+  }
+  const team = Array.isArray(p.team) ? p.team.map(String) : u.employee_id ? [String(u.employee_id)] : [];
+  for (const id of team) if (!employeeInCompany(ref(d, "employees", id), c)) fail("Technicien d’une autre entreprise.");
+  const address = text(p.address, "Adresse du dépannage", 300);
+  const report = repairReport({ ...p, date: p.date || zurichDay(now) });
+  const day = report.date;
+  const project = {
+    id: identifier(d, "projects", ref(d, "companies", c).code, now),
+    createdAt: now,
+    company: c,
+    clientId: client.id,
+    kind: "repair",
+    title: `Dépannage — ${address}`.slice(0, 200),
+    address,
+    start: day,
+    end: day,
+    budget: 0,
+    cost: 0,
+    hours: 0,
+    progress: 0,
+    team,
+    status: "En cours",
+    description: report.problem,
+    plannedHours: 0,
+    plannedMaterial: 0,
+    repair: { ...report, signedAt: "", signerName: "", signedBy: null, documentId: "" },
+  };
+  d.projects.push(project);
+  return { project, client };
+}
+function updateRepair(d, u, p, now) {
+  const r = ref(d, "projects", p.id);
+  if (u.role === "client" || !canProject(d, u, r) || !(privileged(u, OPS) || u.role === "employee")) fail("Accès refusé.", 403);
+  if (r.kind !== "repair") fail("Ce chantier n’est pas un dépannage.");
+  const before = r.repair || {};
+  const report = repairReport(p, before);
+  const changed = Object.keys(report).some((k) => String(report[k] ?? "") !== String(before[k] ?? ""));
+  r.repair = { ...before, ...report };
+  // A signed report that changes must be signed again (the signed PDF stays in the documents).
+  if (changed && before.signedAt) {
+    r.repair.previousDocumentId = before.documentId || "";
+    for (const k of REPAIR_SIGNATURE) r.repair[k] = k === "signedBy" ? null : "";
+  }
+  if (p.problem !== undefined) r.description = report.problem;
+  r.updatedAt = now;
+  return r;
+}
+
 function applyCommand(
   data,
   u,
@@ -1206,9 +1343,15 @@ function applyCommand(
     const value = { ...r, ...p };
     let contacts;
     try {
-      contacts = Contacts.normalize(p, r);
+      // A prospect may have no e-mail address yet.
+      contacts = Contacts.normalize(p, r, { requireEmail: (p.status ?? r.status) !== "Prospect" });
     } catch (e) {
       fail(e.message);
+    }
+    // « Prospect »: not a client yet (a régie met through a repair); a first invoice changes it.
+    if (p.status !== undefined) {
+      if (!["Actif", "Prospect"].includes(p.status)) fail("Statut du client invalide.");
+      r.status = p.status;
     }
     Object.assign(r, {
       name: text(value.name, "Nom"),
@@ -1537,7 +1680,16 @@ function applyCommand(
     r.customer ||= structuredClone(ref(d, "clients", r.clientId));
     r.issuedAt = now;
     r.status = "Émise";
+    // A first invoice makes a prospect (a régie met through a repair) a client.
+    if (k === "invoices") {
+      const client = d.clients.find((c) => same(c.id, r.clientId));
+      if (client?.status === "Prospect") client.status = "Actif";
+    }
     result = r;
+  } else if (action === "repair.create") {
+    result = createRepair(d, u, p, now);
+  } else if (action === "repair.update") {
+    result = updateRepair(d, u, p, now);
   } else if (action === "quote.accept") {
     const r = ref(d, "quotes", p.id);
     if (

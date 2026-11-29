@@ -124,6 +124,7 @@ function createApp(db = pool) {
     "p2-runtime.js",
     "p2-center.js",
     "pro-suite.js",
+    "repair-suite.js",
     "mail-center.js",
     "webmail-center.js",
     "webmail.css",

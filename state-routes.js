@@ -344,6 +344,9 @@ function routes(db) {
     if (action === "create" && reqSafeCollection(payload) === "projects") {
       project = d.projects.find((p) => D.same(p.id, result?.id));
       text = project ? "🏗 Chantier créé : " + project.title : "";
+    } else if (action === "repair.create") {
+      project = d.projects.find((p) => D.same(p.id, result?.project?.id));
+      text = project ? "🔧 Dépannage ouvert : " + project.address : "";
     } else if (action === "project.update") {
       project = d.projects.find((p) => D.same(p.id, result?.id));
       if (project) {

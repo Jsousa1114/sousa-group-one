@@ -372,3 +372,55 @@ body:not(.light) .pj-icon-btn:hover { color:#ffadb5; border-color:#63303a; backg
 .asset-facts > div { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
 .asset-facts dt { color: var(--muted); font-size: .8rem; }
 .asset-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+
+/* Repairs (« dépannages »): the opening form, the report in the job's sheet, the signature pad. */
+.rp-form { display: grid; gap: 12px; }
+.rp-form label { display: grid; gap: 4px; min-width: 0; }
+.rp-block { display: grid; gap: 10px; margin: 0; padding: 12px 14px 14px; border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
+.rp-block legend { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; font-weight: 700; }
+.rp-block legend .ui-icon { width: 18px; height: 18px; color: var(--action); }
+.rp-block .muted { margin: 0; }
+.rp-new { display: grid; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel2); }
+.rp-new[hidden] { display: none; }
+.rp-grid-2, .rp-grid-3 { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rp-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rp-panel { display: grid; gap: 14px; }
+.rp-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel2); }
+.rp-status.is-signed { border-color: color-mix(in srgb, var(--ok, #147d64) 45%, var(--border)); }
+.rp-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1.05rem; }
+.rp-title .ui-icon { width: 18px; height: 18px; color: var(--action); }
+.rp-report { padding: 14px; border: 1px solid var(--border); border-radius: 12px; }
+.rp-now { min-height: 0; padding: 0; margin-left: 6px; font-size: .82rem; font-weight: 600; }
+.rp-duration { margin: -4px 0 0; }
+.rp-more summary { cursor: pointer; color: var(--action); font-weight: 600; padding: 4px 0; }
+.rp-more[open] summary { margin-bottom: 8px; }
+.rp-more > div, .rp-more > label { margin-bottom: 10px; }
+.rp-actions, .rp-docs { display: flex; flex-wrap: wrap; gap: 8px; }
+.rp-actions .btn, .rp-docs .btn { display: inline-flex; align-items: center; gap: 6px; }
+.rp-actions .ui-icon, .rp-docs .ui-icon { width: 18px; height: 18px; }
+.rp-sign-btn { flex: 1 1 220px; justify-content: center; }
+.rp-next { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--panel2); color: var(--muted); }
+.rp-next .ui-icon { flex: none; width: 18px; height: 18px; margin-top: 2px; }
+.rp-recap { display: grid; gap: 4px; padding: 12px 14px; border-radius: 12px; background: var(--panel2); }
+.rp-recap p { margin: 0; }
+.rp-pad { position: relative; height: 220px; border: 2px dashed var(--border); border-radius: 12px; background: #fff; touch-action: none; overflow: hidden; }
+.rp-pad canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.rp-pad-hint { position: absolute; inset: auto 0 14px; text-align: center; color: #94a3b8; font-size: .9rem; pointer-events: none; }
+.rp-pad::after { content: ""; position: absolute; left: 18px; right: 18px; bottom: 40px; border-bottom: 1px solid #cbd5e1; pointer-events: none; }
+.rp-pad.has-ink .rp-pad-hint { visibility: hidden; }
+.rp-pad-tools { display: flex; justify-content: flex-end; margin-top: -4px; }
+.rp-pad-tools .link-btn { display: inline-flex; align-items: center; gap: 6px; }
+.rp-pad-tools .ui-icon { width: 16px; height: 16px; }
+.rp-form label.rp-confirm { display: flex; align-items: flex-start; gap: 10px; font-weight: 600; }
+.rp-form label.rp-confirm input { flex: none; width: 22px; height: 22px; min-height: 0; margin: 1px 0 0; }
+.rp-panel .pj-info .status { justify-self: start; }
+.pj-kind { display: inline-flex; align-items: center; gap: 4px; }
+.pj-kind .ui-icon { width: 14px; height: 14px; }
+@media (max-width: 640px) {
+  .rp-grid-2 { grid-template-columns: 1fr; }
+  .rp-grid-3 { grid-template-columns: 1fr 1fr; }
+  .rp-grid-3 > label:first-child { grid-column: 1 / -1; }
+  .rp-pad { height: 200px; }
+  .rp-docs .btn, .rp-actions .btn { flex: 1 1 100%; justify-content: center; }
+}
+.rp-docs a.btn { text-decoration: none; }

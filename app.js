@@ -214,6 +214,7 @@ function navigationIcon(key) {
     reports: '<path d="M4 3v18h17M8 16v-4M13 16V7M18 16v-7"/>',
     settings: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
     pro: '<path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/>',
+    repair: '<path d="M15.5 3.5a4.5 4.5 0 0 0-4.2 6.1L4 16.9a1.9 1.9 0 0 0 2.7 2.7l7.3-7.3a4.5 4.5 0 0 0 6.1-4.2l-2.6 2.6-2.4-.6-.6-2.4 2.6-2.6Z"/>',
   };
   const aliases = {maintenance:"planning",tools:"settings",suppliers:"inventory",companies:"projects",pilotage:"reports",advanced:"dashboard",audit:"quotes"};
   return `<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${paths[key] || paths[aliases[key]] || paths.documents}</svg>`;
@@ -279,6 +280,7 @@ const UI_ICONS = {
   "chevron-down": '<path d="m6 9 6 6 6-6"/>',
   smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
+  repair: '<path d="M15.5 3.5a4.5 4.5 0 0 0-4.2 6.1L4 16.9a1.9 1.9 0 0 0 2.7 2.7l7.3-7.3a4.5 4.5 0 0 0 6.1-4.2l-2.6 2.6-2.4-.6-.6-2.4 2.6-2.6Z"/>',
   sparkle: '<path d="M11 3.5l1.7 4.6 4.6 1.7-4.6 1.7L11 16.1l-1.7-4.6-4.6-1.7 4.6-1.7L11 3.5Z"/><path d="M18.5 14.5l.8 2.1 2.1.8-2.1.8-.8 2.1-.8-2.1-2.1-.8 2.1-.8.8-2.1Z"/>',
 };
 function uiIcon(name, cls = "") {
@@ -392,7 +394,7 @@ let goPending = "";
 const STATUS_TONE = {
   ok: ["Payée", "Payé", "Accepté", "Acceptée", "Validée", "Validé", "Approuvée", "Approuvé", "Terminé", "Terminée", "Actif", "Active", "Signé", "Signée", "En service", "Livré", "Livrée", "Encaissé"],
   info: ["Émise", "Émis", "Envoyé", "Envoyée", "En cours", "Planifié", "Planifiée", "Ouvert", "Ouverte", "Confirmé", "Confirmée"],
-  warning: ["En attente", "Partiellement payée", "Partiel", "À valider", "Proposé", "Proposée", "En pause", "À relancer"],
+  warning: ["En attente", "Partiellement payée", "Partiel", "À valider", "Proposé", "Proposée", "En pause", "À relancer", "Pas encore client", "À faire signer"],
   danger: ["En retard", "Refusé", "Refusée", "Annulé", "Annulée", "Rejeté", "Rejetée", "Hors service", "Expiré", "Expirée", "Bloqué", "Bloquée", "Échec"],
 };
 const statusTone = (s) => Object.keys(STATUS_TONE).find((k) => STATUS_TONE[k].includes(String(s ?? "").trim())) || "neutral";
@@ -1045,6 +1047,7 @@ function dashboard() {
     if (can(fin)) action("quotes", "Nouveau devis", 'data-action="new" data-id="quotes"');
     if (can(fin)) action("invoices", "Nouvelle facture", 'data-action="new" data-id="invoices"');
     if (can(ops)) action("projects", "Nouveau chantier", 'data-action="new" data-id="projects"');
+    if (can(ops) && window.SGORepair) action("repair", "Dépannage", 'data-repair-action="new"');
     if (can(ops)) action("clients", "Nouveau client", 'data-action="new" data-id="clients"');
     if (can(ops)) action("planning", "Planifier", 'data-action="new" data-id="planning"');
     if (role === "employee" && has("planning") && todayStops(profile.employee_id).length)
@@ -2437,6 +2440,9 @@ function genericPage(k) {
         (k === "clients" && can([...ops, ...fin])
         ? `<button type="button" class="btn secondary" data-review-action="settings">Avis Google</button> `
         : "") +
+        (k === "projects" && can(ops) && window.SGORepair
+        ? `<button type="button" class="btn secondary" data-repair-action="new">${uiIcon("repair")} Dépannage</button> `
+        : "") +
         (createRoles[k] && can(createRoles[k])
         ? btn("Ajouter", "new", k, k === "payments" ? "secondary" : "primary") + " "
         : "") + btn("Exporter CSV", "export", k),
@@ -2997,7 +3003,7 @@ function newForm(k) {
 // Several e-mails and phone numbers per client, each with a label; the first is the main one.
 // In the list of clients: the name opens the card; the main e-mail / number, and how many more.
 function clientCell(r, f) {
-  if (f === "name") return `<button type="button" class="link-btn client-name" data-action="client-card" data-id="${esc(r.id)}">${esc(r.name)}</button>`;
+  if (f === "name") return `<button type="button" class="link-btn client-name" data-action="client-card" data-id="${esc(r.id)}">${esc(r.name)}</button>${r.status === "Prospect" ? " " + badge("Pas encore client") : ""}`;
   const C = window.SGOContacts;
   const list = C ? (f === "email" ? C.emails(r).map((e) => e.address) : C.phones(r).map((p) => p.number)) : [r[f]].filter(Boolean);
   if (!list.length) return "—";
@@ -3121,12 +3127,20 @@ function clientEdit(id) {
   formShell(
     fields,
     "client.update",
-    `<input type="hidden" name="id" value="${esc(id)}">${contactsEditor(client)}${field(["notes", "Remarques (accès, consignes, interlocuteurs…)", "textarea?", client.notes || ""])}<p class="muted">Les e-mails de la fiche ne changent pas l’identifiant du compte de connexion du client. Les documents déjà émis gardent leurs coordonnées d’origine.</p>`,
+    `<input type="hidden" name="id" value="${esc(id)}"><label for="f_status">Statut</label><select id="f_status" name="status"><option value="Actif"${client.status !== "Prospect" ? " selected" : ""}>Client</option><option value="Prospect"${client.status === "Prospect" ? " selected" : ""}>Pas encore client (ex. une régie rencontrée lors d’un dépannage)</option></select><p class="muted">Un « pas encore client » devient client tout seul à sa première facture émise.</p>${contactsEditor(client)}${field(["notes", "Remarques (accès, consignes, interlocuteurs…)", "textarea?", client.notes || ""])}<p class="muted">Les e-mails de la fiche ne changent pas l’identifiant du compte de connexion du client. Les documents déjà émis gardent leurs coordonnées d’origine.</p>`,
     "Modifier le client",
   );
   arrangeClientForm(client);
   for (const [key] of fields)
     $("f_" + key).value = client[key] ?? (key === "country" ? "CH" : "");
+  prospectFields();
+}
+// A prospect may have no e-mail address nor locality yet.
+function prospectFields() {
+  const prospect = $("f_status")?.value === "Prospect";
+  const mail = document.querySelector('#entityForm [data-contact-row="emails"] .contact-value');
+  if (mail) mail.required = !prospect;
+  if ($("f_city")) $("f_city").required = !prospect;
 }
 // ---- Adding to a project from its sheet: photos, documents, purchases ----
 const UPLOAD_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "text/plain"];
@@ -3332,6 +3346,8 @@ function projectDates(p) {
 function projectModal(id) {
   const p = find("projects", id);
   if (!p) return;
+  // A repair opens on its report (« bon de dépannage »).
+  if (p.kind === "repair" && window.SGOProSuite?.openProject) return window.SGOProSuite.openProject(id, "repair").catch((e) => notice(e.message));
   const C = window.SGOContacts;
   const client = p.clientId ? find("clients", p.clientId) : null;
   const phone = client && C ? C.phones(client)[0]?.number : client?.phone;
@@ -3949,6 +3965,7 @@ function exportData(k) {
   );
 }
 document.addEventListener("change", (e) => {
+  if (e.target.id === "f_status" && e.target.closest("#entityForm")) prospectFields();
   if (["f_salaryPeriod", "f_employeeSalaryPeriod"].includes(e.target.id)) {
     const amount = $(
       e.target.id === "f_salaryPeriod" ? "f_salary" : "f_employeeSalary",
