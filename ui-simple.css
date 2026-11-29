@@ -731,3 +731,15 @@ body:not(.light) .co-missing { background: rgba(245, 158, 11, .12); color: #f6c3
   .co-form-grid, .co-address { grid-template-columns: 1fr; }
 }
 .doc-version { padding: 2px 8px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); color: var(--muted); font-size: .78rem; font-weight: 600; }
+/* Who can sign in to a client's space (client card), and the link pickers. */
+.client-access h4 { margin-bottom: 6px; }
+.client-access-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.client-access-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.client-access-list li:first-child { border-top: 0; }
+.ca-main { display: grid; gap: 2px; min-width: 0; flex: 1 1 220px; }
+.ca-main b, .ca-main small { overflow-wrap: anywhere; }
+.ca-main small { color: var(--muted); }
+.client-access-list .btn, .client-access-actions .btn { margin: 0; min-height: 40px; }
+.client-access-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.link-picker select { width: 100%; }
+@media (max-width: 760px) { .client-access-actions .btn { flex: 1 1 100%; } }

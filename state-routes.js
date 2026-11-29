@@ -707,16 +707,7 @@ function routes(db) {
               ).rows.length
             )
               D.fail("Ce salarié a déjà un compte.");
-            if (
-              client &&
-              (
-                await c.query(
-                  "SELECT id FROM users WHERE client_id=$1 AND id<>$2 AND deleted_at IS NULL",
-                  [String(client.id), p.id || 0],
-                )
-              ).rows.length
-            )
-              D.fail("Ce client a déjà un compte.");
+            // A client may have several accounts (people of a régie, a couple…).
             if (p.id) {
               const target = (
                 await c.query(
@@ -827,6 +818,38 @@ function routes(db) {
               [req.body.payload.id],
             );
             return { id: req.body.payload.id };
+          },
+        ),
+      );
+    }),
+  );
+  // An account of a client tied to the client's file (or moved to another file): the person then
+  // sees that client's projects, quotes and invoices. Several people may belong to one client.
+  r.post(
+    "/users/link-client",
+    wrap(async (req, res) => {
+      if (req.user.role !== "admin" || req.user.company !== "group")
+        D.fail("Accès refusé.", 403);
+      res.json(
+        await mutate(
+          db,
+          req.user,
+          { ...req.body, action: "Compte relié à une fiche client" },
+          async (c, d) => {
+            const target = (
+              await c.query("SELECT id,role,employee_id FROM users WHERE id=$1 AND deleted_at IS NULL", [req.body.payload?.id])
+            ).rows[0];
+            if (!target) D.fail("Compte introuvable.", 404);
+            if (target.role !== "client" || target.employee_id)
+              D.fail("Seul un compte client peut être relié à une fiche client. Changez d’abord son rôle avec « Modifier ».");
+            const client = D.ref(d, "clients", req.body.payload?.clientId);
+            if (client.deletedAt) D.fail("Cette fiche client a été supprimée.");
+            if (!client.company) D.fail("Cette fiche client n’a pas d’entreprise.");
+            await c.query(
+              "UPDATE users SET client_id=$1,company=$2,session_version=session_version+1 WHERE id=$3 AND deleted_at IS NULL",
+              [String(client.id), String(client.company), target.id],
+            );
+            return { id: target.id, clientId: client.id };
           },
         ),
       );
