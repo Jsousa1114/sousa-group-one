@@ -202,6 +202,8 @@ test("a finished repair prepares its invoice; the first invoice makes the régie
   assert.equal(invoice.lines[1].quantity, 1.5);
   assert.equal(invoice.site, "Avenue de la Gare 12, 1003 Lausanne, 3e étage, appartement 12, Résident : Mme Rossi");
   assert.match(invoice.scope, /Votre référence : OT-4471/);
+  // The work is already described: no « Récapitulatif du chantier » on a repair's invoice.
+  assert.equal(invoice.workSummary, undefined);
   assert.equal(st.clients.find((c) => c.id === ids.regie).status, "Prospect");
   // Prices are added, then the invoice is issued: the régie becomes a client.
   const lines = invoice.lines.map((l, i) => ({ ...l, unitPrice: i === 0 ? 80 : 95, vatRate: 8.1 }));

@@ -424,3 +424,7 @@ body:not(.light) .pj-icon-btn:hover { color:#ffadb5; border-color:#63303a; backg
   .rp-docs .btn, .rp-actions .btn { flex: 1 1 100%; justify-content: center; }
 }
 .rp-docs a.btn { text-decoration: none; }
+
+/* The project summary of an invoice, in the draft's form: changed or removed. */
+.summary-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 6px; }
+.summary-tools .muted { margin: 0; flex: 1 1 240px; }
