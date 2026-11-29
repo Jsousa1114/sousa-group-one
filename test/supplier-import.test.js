@@ -211,3 +211,60 @@ test("a catalogue of 12 000 articles is imported in parts and replaces the old o
     await db.end();
   }
 });
+
+test("a new import shows the price changes; « all » searches every company and the stock", async () => {
+  const { database } = require("./database"),
+    { migrate } = require("../db"),
+    { emptyState } = require("../domain");
+  const express = require("express"),
+    jwt = require("jsonwebtoken");
+  process.env.JWT_SECRET = "supplier-import-tests-secret-at-least-32-chars";
+  const db = await database();
+  let server;
+  try {
+    await migrate(db);
+    const d = emptyState();
+    d.inventory = [{ id: "i1", company: "electricite", sku: "MCN116", name: "Disjoncteur C16 Hager", stock: 4, min: 5, unit: "pce", buy: 9.5, sell: 18 }];
+    await db.query("UPDATE app_state SET data=$1 WHERE id=1", [JSON.stringify(d)]);
+    const u = (await db.query("INSERT INTO users(email,password_hash,role,name,company,avatar) VALUES('a@test.invalid','x','admin','A','group','') RETURNING id,session_version")).rows[0];
+    const token = jwt.sign({ sub: String(u.id), sv: u.session_version }, process.env.JWT_SECRET, { issuer: "sousa-group-one", audience: "sgo-web" });
+    const app = express();
+    app.use(express.json({ limit: "8mb" }));
+    app.use("/", require("../supplier-routes").routes(db));
+    app.use((e, req, res, next) => res.status(e.status || 500).json({ error: e.message }));
+    server = app.listen(0, "127.0.0.1");
+    await new Promise((r) => server.once("listening", r));
+    const call = async (path, body) => {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method: body ? "POST" : "GET", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+      return { status: res.status, data: await res.json() };
+    };
+    const load = async (company, rows) => {
+      const { importId } = (await call("/import/start", { company, vendor: "em", source: "EM" })).data;
+      await call("/import/rows", { company, importId, rows });
+      return (await call("/import/finish", { company, importId })).data;
+    };
+    const a = (reference, prix, designation = "Article " + reference) => ({ reference, designation, unite: "Stk", prix_chf_ht: prix, prix_pour: 1 });
+    const first = await load("electricite", [a("A", 10), a("B", 20, "Disjoncteur C16 1P+N"), a("C", 30), a("D", 40)]);
+    assert.equal(first.changes, null);
+    const second = await load("electricite", [a("A", 10.6), a("B", 19, "Disjoncteur C16 1P+N"), a("C", 30), a("E", 5)]);
+    assert.deepEqual({ up: second.changes.up, down: second.changes.down, added: second.changes.added, removed: second.changes.removed }, { up: 1, down: 1, added: 1, removed: 1 });
+    const changes = await call("/price-changes?company=electricite&vendor=em");
+    assert.deepEqual(changes.data.rows.map((r) => [r.reference, r.old_price, r.new_price]), [["A", 10, 10.6], ["B", 20, 19]]);
+    // Another company has its own catalogue; « all » sees both, and the stock.
+    await load("home", [a("H1", 7, "Disjoncteur C16 Home")]);
+    const all = await call("/catalog?company=all&q=disjoncteur");
+    assert.equal(all.status, 200);
+    assert.deepEqual(all.data.companies.sort(), ["electricite", "events", "home", "moving", "solar", "tech"].filter((c) => all.data.companies.includes(c)).sort());
+    const offers = all.data.groups.flatMap((g) => g.offers.map((o) => o.company + ":" + o.reference)).sort();
+    assert.deepEqual(offers, ["electricite:B", "home:H1"]);
+    assert.deepEqual(all.data.stock.map((x) => x.sku), ["MCN116"]);
+    assert.equal(all.data.catalogs.find((x) => x.company === "electricite").lastChanges.up, 1);
+    // One company only: the other one's offers are not shown.
+    const one = await call("/catalog?company=home&q=disjoncteur");
+    assert.deepEqual(one.data.groups.flatMap((g) => g.offers.map((o) => o.reference)), ["H1"]);
+    assert.deepEqual(one.data.stock, []);
+  } finally {
+    if (server) await new Promise((r) => server.close(r));
+    await db.end();
+  }
+});
