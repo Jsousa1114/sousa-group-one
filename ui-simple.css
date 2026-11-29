@@ -437,3 +437,16 @@ body:not(.light) .pj-icon-btn:hover { color:#ffadb5; border-color:#63303a; backg
 body:not(.light) .iban-hint[data-tone="ok"] { color: #9be2ba; }
 body:not(.light) .iban-hint[data-tone="warning"] { color: #f5cf8f; }
 body:not(.light) .iban-hint[data-tone="danger"] { color: #f7aab3; }
+
+/* Quotes: purchase price and markup on a line, for the team only (never on the document). */
+.invoice-line .line-cost { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; align-items: end; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 10px; background: var(--panel2); }
+.line-cost-title { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; font-weight: 650; color: var(--muted); }
+.line-cost-title .ui-icon, .markup-default .ui-icon, .material-margin .ui-icon { width: 15px; height: 15px; flex: none; }
+.line-margin { grid-column: 1 / -1; font-size: .85rem; min-height: 0; }
+.line-margin:empty { display: none; }
+.markup-default { display: grid; gap: 6px; margin: 6px 0 10px; padding: 12px 14px; border: 1px dashed var(--border); border-radius: 12px; background: var(--panel2); }
+.markup-default-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.markup-default-row input { flex: 0 1 140px; min-width: 0; }
+.markup-default .muted { margin: 0; display: flex; gap: 6px; align-items: flex-start; font-size: .86rem; }
+.material-margin { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0; padding: 10px 12px; border-radius: 10px; background: var(--panel2); font-size: .9rem; }
+.material-margin[hidden] { display: none; }

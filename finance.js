@@ -47,6 +47,11 @@
       group.tax += vat;
       const unit = String(l.unit || "pcs").trim();
       if (unit.length > 30) throw new Error("Unité invalide.");
+      // For the team only (never on the document): what the material costs and the markup.
+      const blank = (v) => v === undefined || v === null || v === "";
+      const cost = blank(l.cost) ? null : decimal(l.cost, "Prix d’achat", 0, 1000000, 2);
+      // A markup only means something with a purchase price.
+      const markup = cost === null || blank(l.markup) ? null : decimal(l.markup, "Majoration", 0, 1000, 2);
       const details = l.details == null ? "" : l.details;
       if (typeof details !== "string" || details.length > 5000)
         throw new Error("Détails de prestation invalides.");
@@ -61,6 +66,8 @@
         net: base / 100,
         tax: vat / 100,
         total: (base + vat) / 100,
+        ...(cost === null ? {} : { cost: cost / 100 }),
+        ...(markup === null ? {} : { markup: markup / 100 }),
       };
     });
     if (net + tax < 0 || (!allowZero && net + tax === 0) || net + tax > 1e10)

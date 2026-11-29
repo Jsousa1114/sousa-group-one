@@ -425,7 +425,10 @@ function viewState(data, u) {
       .map((r) =>
         u.role === "client"
           ? Object.fromEntries(
-              Object.entries(r).filter(([key]) => key !== "completionSnapshot"),
+              Object.entries(r)
+                .filter(([key]) => !["completionSnapshot", "materialMarkup"].includes(key))
+                // Purchase prices and markups are for the team only.
+                .map(([key, value]) => [key, key === "lines" && Array.isArray(value) ? value.map(({ cost, markup, ...line }) => line) : value]),
             )
           : r,
       );
@@ -1055,6 +1058,11 @@ function applyCommand(
         site: text(p.site, "Lieu d’intervention", 300, true),
         exclusions: text(p.exclusions, "Non compris / options", 5000, true),
         paymentNote: text(p.paymentNote, "Consigne de paiement", 1000, true),
+        // The default markup on material, for the team only (never on the document).
+        materialMarkup:
+          p.materialMarkup === "" || p.materialMarkup == null
+            ? null
+            : num(p.materialMarkup, "Majoration du matériel", 0, 1000),
         depositPercent:
           p.depositPercent === "" || p.depositPercent == null
             ? 0

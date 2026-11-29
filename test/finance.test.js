@@ -471,3 +471,32 @@ test("the project summary of an invoice can be changed or removed before it is i
   cmd(d, "invoice.issue", { id: inv.id });
   assert.throws(() => cmd(d, "finance.update", { ...payload(), id: inv.id, kind: "invoices", workSummary: "x" }), /brouillon/);
 });
+test("purchase price and markup stay on the lines for the team, never for the client nor on the PDF", async () => {
+  const d = fixture();
+  const quote = cmd(d, "create", { ...payload(), materialMarkup: 15, lines: [{ description: "Prise T13 encastrée", quantity: 4, unit: "pce", unitPrice: 69, vatRate: 8.1, cost: 60, markup: 15 }, { description: "Main-d’œuvre", quantity: 2, unit: "h", unitPrice: 95, vatRate: 8.1, cost: "", markup: "" }] }, "quotes");
+  assert.equal(quote.lines[0].cost, 60);
+  assert.equal(quote.lines[0].markup, 15);
+  assert.equal("cost" in quote.lines[1], false);
+  assert.equal(quote.materialMarkup, 15);
+  assert.equal(quote.net, 466);
+  // Bad values are refused.
+  assert.throws(() => cmd(d, "create", { ...payload(), lines: [{ description: "x", quantity: 1, unitPrice: 10, cost: -1 }] }, "quotes"), /Prix d’achat invalide/);
+  assert.throws(() => cmd(d, "create", { ...payload(), lines: [{ description: "x", quantity: 1, unitPrice: 10, cost: 5, markup: 5000 }] }, "quotes"), /Majoration invalide/);
+  // The team sees them; the client does not.
+  cmd(d, "quote.issue", { id: quote.id });
+  assert.equal(D.viewState(d, admin).quotes[0].lines[0].cost, 60);
+  const client = D.viewState(d, { role: "client", company: "home", client_id: "c1" });
+  assert.equal(client.quotes[0].lines[0].cost, undefined);
+  assert.equal(client.quotes[0].lines[0].markup, undefined);
+  assert.equal(client.quotes[0].materialMarkup, undefined);
+  assert.equal(client.quotes[0].lines[0].unitPrice, 69);
+  // Nor on the PDF: the same document without them gives the same text.
+  const home = d.companies.find((c) => c.id === "home");
+  const strip = (r) => ({ ...r, lines: r.lines.map(({ cost, markup, ...l }) => l) });
+  const size = async (r) => (await renderPDF(r, "quotes", home, d.clients[0])).length;
+  assert.equal(await size(quote), await size(strip(quote)));
+  // Kept when the quote becomes an invoice.
+  cmd(d, "quote.decide", { id: quote.id, status: "Accepté", note: "OK" });
+  const inv = cmd(d, "quote.convert", { id: quote.id, date: "2026-09-17", due: "2026-10-17" });
+  assert.equal(inv.lines[0].cost, 60);
+});
