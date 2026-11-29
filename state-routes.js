@@ -1237,9 +1237,12 @@ function routes(db) {
               project: p.project || "",
               employeeId: p.employeeId || "",
               clientId: p.clientId || "",
+              // Photos of an item of material, a tool or a vehicle.
+              ...(["inventory", "tools", "vehicles"].includes(p.assetKind) && p.assetId ? { assetKind: p.assetKind, assetId: String(p.assetId) } : {}),
               createdAt: new Date().toISOString(),
               uploadedBy: req.user.id,
-              visibility: p.visibility === "client" ? "client" : "team",
+              // Photos of material, tools and vehicles stay within the team.
+              visibility: p.visibility === "client" && !p.assetKind ? "client" : "team",
             };
             if (p.category === "identity") {
               if (
@@ -1283,10 +1286,12 @@ function routes(db) {
                 "Un document salarié ne peut pas être partagé aux clients.",
               );
             if (
-              [m.project, m.employeeId, m.clientId].filter(Boolean).length !== 1
+              [m.project, m.employeeId, m.clientId, m.assetId].filter(Boolean).length !== 1
             )
               D.fail("Choisissez un chantier, un salarié ou un client.");
-            const target = m.project
+            const target = m.assetId
+              ? D.ref(d, m.assetKind, m.assetId)
+              : m.project
               ? D.ref(d, "projects", m.project)
               : m.employeeId
                 ? D.ref(d, "employees", m.employeeId)

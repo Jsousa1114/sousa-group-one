@@ -298,6 +298,9 @@ function canDocument(d, u, r) {
     );
   }
   if (u.role === "client" && r.visibility !== "client") return false;
+  // Photos of an item of material, a tool or a vehicle: whoever may see the item.
+  if (r.assetKind)
+    return ["inventory", "tools", "vehicles"].includes(r.assetKind) && canAsset(u, r.assetKind, d[r.assetKind]?.find((x) => same(x.id, r.assetId)));
   if (r.project)
     return canProject(
       d,
@@ -317,6 +320,18 @@ function canDocument(d, u, r) {
   return (
     privileged(u, [...STAFF, "manager", "accounting", "hr"]) &&
     inCompany(u, r.company)
+  );
+}
+// Prices of the stock: as the auth layer decided (permission), else by role.
+const stockPricesVisible = (u) => (typeof u?.stock_prices === "boolean" ? u.stock_prices : ["admin", "direction", "manager"].includes(u?.role));
+// Who may see an item of material, a tool or a vehicle (and so its photos).
+function canAsset(u, kind, r) {
+  if (!r || r.deletedAt) return false;
+  return (
+    (privileged(u, [...OPS, "accounting"]) ||
+      (u.role === "hr" && ["tools", "vehicles"].includes(kind)) ||
+      (u.role === "employee" && (kind === "inventory" || (["tools", "vehicles"].includes(kind) && same(r.employeeId, u.employee_id))))) &&
+    (r.company ? inCompany(u, r.company) : u.company === "group")
   );
 }
 function viewState(data, u) {
@@ -441,6 +456,8 @@ function viewState(data, u) {
             same(r.clientId, u.client_id))) &&
         (r.company ? inCompany(u, r.company) : u.company === "group"),
     );
+  // Purchase and selling prices of the stock stay with those allowed to see them.
+  if (!stockPricesVisible(u)) v.inventory = v.inventory.map(({ buy, sell, ...rest }) => rest);
   v.documents = d.documents.filter((r) => canDocument(d, u, r));
   v.messageThreads = d.messageThreads.filter((t) => {
     if ((t.hiddenFor || []).some((id) => same(id, u.id))) return false;
@@ -1776,6 +1793,8 @@ function applyCommand(
   return { data: d, result };
 }
 module.exports = {
+  stockPricesVisible,
+  canAsset,
   employeeCompanies,
   employeeInCompany,
   effectiveUser,
