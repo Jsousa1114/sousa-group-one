@@ -250,6 +250,35 @@ function company(d, u, id) {
     fail("Entreprise non autorisée.", 403);
   return c.id;
 }
+// Régies (property managers): a client file of type « Régie ». Other clients may be « managed » by
+// a régie (regieId): the régie's accounts then see their jobs, quotes and invoices too.
+const isRegie = (c) => /^r[ée]gie/i.test(String(c?.type || "").trim());
+const scopes = new WeakMap();
+// The client files a client account may see: its own, and those its régie manages.
+function clientScope(d, u) {
+  if (u?.role !== "client" || u.client_id == null) return new Set();
+  const list = d.clients || [];
+  let byClient = scopes.get(list);
+  if (!byClient) scopes.set(list, (byClient = new Map()));
+  const key = String(u.client_id);
+  if (!byClient.has(key)) {
+    const ids = new Set([key]);
+    const own = list.find((c) => same(c.id, key));
+    if (own && !own.deletedAt && isRegie(own)) for (const c of list) if (!c.deletedAt && same(c.regieId, own.id)) ids.add(String(c.id));
+    byClient.set(key, ids);
+  }
+  return byClient.get(key);
+}
+// The régie a client is managed by (« » to none): an existing régie of the same company.
+function regieFor(d, value, clientCompany, selfId) {
+  const id = String(value ?? "").trim();
+  if (!id) return "";
+  const r = d.clients.find((c) => same(c.id, id) && !c.deletedAt);
+  if (!r || !isRegie(r)) fail("Régie introuvable.");
+  if (selfId != null && same(r.id, selfId)) fail("Une régie ne peut pas se gérer elle-même.");
+  if (r.company && clientCompany && r.company !== clientCompany) fail("Cette régie appartient à une autre entreprise.");
+  return String(r.id);
+}
 function canProject(d, u, p) {
   return (
     !!p &&
@@ -258,7 +287,7 @@ function canProject(d, u, p) {
     (privileged(u, [...OPS, "accounting"]) ||
       (u.role === "employee" &&
         (p.team || []).some((id) => same(id, u.employee_id))) ||
-      (u.role === "client" && same(p.clientId, u.client_id)))
+      (u.role === "client" && clientScope(d, u).has(String(p.clientId))))
   );
 }
 function canEmployee(u, e) {
@@ -280,7 +309,7 @@ function canFinance(d, u, r) {
     (privileged(u, FIN) && (c ? inCompany(u, c) : u.company === "group")) ||
     (u.role === "client" &&
       r.status !== "Brouillon" &&
-      same(r.clientId, u.client_id) &&
+      clientScope(d, u).has(String(r.clientId)) &&
       (c ? inCompany(u, c) : u.company === "group"))
   );
 }
@@ -297,7 +326,8 @@ function canDocument(d, u, r) {
           employeeCompanies(e).some((c) => inCompany(u, c))))
     );
   }
-  if (u.role === "client" && r.visibility !== "client") return false;
+  // The signed repair report (« bon de dépannage ») goes to whoever ordered the repair.
+  if (u.role === "client" && r.visibility !== "client" && !(r.category === "repair-report" && r.project)) return false;
   // Photos of an item of material, a tool or a vehicle: whoever may see the item.
   if (r.assetKind)
     return ["inventory", "tools", "vehicles"].includes(r.assetKind) && canAsset(u, r.assetKind, d[r.assetKind]?.find((x) => same(x.id, r.assetId)));
@@ -314,7 +344,7 @@ function canDocument(d, u, r) {
     );
   if (r.clientId)
     return (
-      same(r.clientId, u.client_id) ||
+      (u.role === "client" && clientScope(d, u).has(String(r.clientId))) ||
       (privileged(u, [...OPS, "accounting"]) && inCompany(u, r.company))
     );
   return (
@@ -395,7 +425,7 @@ function viewState(data, u) {
     .filter((c) =>
       !c.deletedAt &&
       (u.role === "client"
-        ? same(c.id, u.client_id)
+        ? clientScope(d, u).has(String(c.id))
         : (privileged(u, [...OPS, "accounting"]) &&
             (c.company ? inCompany(u, c.company) : u.company === "group")) ||
           v.projects.some((p) => same(p.clientId, c.id))),
@@ -463,7 +493,7 @@ function viewState(data, u) {
                 same(r.employeeId, u.employee_id)))) ||
           (u.role === "client" &&
             k === "maintenance" &&
-            same(r.clientId, u.client_id))) &&
+            clientScope(d, u).has(String(r.clientId)))) &&
         (r.company ? inCompany(u, r.company) : u.company === "group"),
     );
   // Purchase and selling prices of the stock stay with those allowed to see them.
@@ -494,9 +524,10 @@ function viewState(data, u) {
 function clientContactIds(data, client) {
   const ids = new Set();
   if (!data || !client) return ids;
+  const scope = client.role === "client" ? clientScope(data, client) : new Set([String(client.client_id)]);
   for (const k of ["quotes", "invoices", "projects"])
     for (const r of data[k] || [])
-      if (!r.deletedAt && r.createdBy != null && same(r.clientId, client.client_id)) ids.add(String(r.createdBy));
+      if (!r.deletedAt && r.createdBy != null && scope.has(String(r.clientId))) ids.add(String(r.createdBy));
   for (const m of data.messages || []) {
     if (m.threadId || m.system) continue;
     if (same(m.recipientId, client.id) && m.senderId != null) ids.add(String(m.senderId));
@@ -1120,6 +1151,8 @@ function applyCommand(
   const d = normalize(data),
     p = cmd.payload || {},
     action = cmd.action;
+  // Who sees which client files may change with this command.
+  scopes.delete(d.clients);
   let result;
   if (action === "create") {
     const k = cmd.collection;
@@ -1193,6 +1226,7 @@ function applyCommand(
         sites: [],
         status: prospect ? "Prospect" : "Actif",
       };
+      r.regieId = isRegie(r) ? "" : regieFor(d, p.regieId, clientCompany, null);
       try {
         r.sites = p.sites === undefined ? [] : Contacts.normalizeSites(p.sites);
       } catch (e) {
@@ -1682,6 +1716,9 @@ function applyCommand(
       type: text(value.type, "Type", 80, true),
       notes: text(value.notes ?? "", "Remarques", 2000, true),
     });
+    // A régie is managed by nobody; another client may be managed by a régie.
+    if (isRegie(r)) r.regieId = "";
+    else if (p.regieId !== undefined) r.regieId = regieFor(d, p.regieId, r.company, r.id);
     if (p.sites !== undefined)
       try {
         r.sites = Contacts.normalizeSites(p.sites);
@@ -1689,6 +1726,76 @@ function applyCommand(
         fail(e.message);
       }
     result = r;
+  } else if (action === "regie.clients") {
+    // The clients a régie manages, added or removed from the régie's card.
+    if (!privileged(u, access.clients)) fail("Modification du client non autorisée.", 403);
+    const regie = ref(d, "clients", p.regieId);
+    if (!isRegie(regie) || regie.deletedAt) fail("Ce client n’est pas une régie.");
+    if (!(regie.company ? inCompany(u, regie.company) : u.company === "group")) fail("Modification du client non autorisée.", 403);
+    const list = (key) => (Array.isArray(p[key]) ? p[key] : []).slice(0, 500);
+    for (const id of list("add")) {
+      const c = ref(d, "clients", id);
+      if (c.deletedAt || isRegie(c) || same(c.id, regie.id)) fail(`« ${c.name} » ne peut pas être géré par une régie.`);
+      if (regie.company && c.company && c.company !== regie.company) fail(`« ${c.name} » appartient à une autre entreprise.`);
+      c.regieId = String(regie.id);
+    }
+    for (const id of list("remove")) {
+      const c = ref(d, "clients", id);
+      if (same(c.regieId, regie.id)) c.regieId = "";
+    }
+    result = { regieId: String(regie.id), clients: d.clients.filter((c) => !c.deletedAt && same(c.regieId, regie.id)).map((c) => String(c.id)) };
+  } else if (action === "repair.request") {
+    // A régie (or another client) asks for an intervention from its space: a repair to plan,
+    // with the place, the tenant and the problem; the people who plan the work are told.
+    if (u.role !== "client") fail("Les demandes d’intervention se font depuis l’espace client.", 403);
+    const own = ref(d, "clients", u.client_id);
+    if (own.deletedAt) fail("Fiche client introuvable.");
+    const c = own.company || (u.company !== "group" ? u.company : "");
+    if (!c || !d.companies.some((x) => x.id === c)) fail("Entreprise introuvable.");
+    if (!String(p.problem || "").trim()) fail("Décrivez le problème.");
+    if (!String(p.address || "").trim()) fail("Adresse de l’intervention : indiquez où intervenir.");
+    const report = repairReport({
+      unit: p.unit,
+      residentName: p.residentName,
+      residentPhone: p.residentPhone,
+      problem: p.problem,
+      requesterReference: p.requesterReference,
+      requesterContact: text(String(u.name || ""), "Personne de contact", 200, true),
+      date: zurichDay(now),
+    });
+    const address = text(p.address, "Adresse de l’intervention", 300);
+    const day = report.date;
+    result = {
+      id: identifier(d, "projects", ref(d, "companies", c).code, now),
+      createdAt: now,
+      createdBy: null,
+      company: c,
+      clientId: own.id,
+      kind: "repair",
+      title: `Dépannage — ${address}`.slice(0, 200),
+      address,
+      start: day,
+      end: day,
+      budget: 0,
+      cost: 0,
+      hours: 0,
+      progress: 0,
+      team: [],
+      status: "Planifié",
+      description: report.problem,
+      plannedHours: 0,
+      plannedMaterial: 0,
+      repair: { ...report, signedAt: "", signerName: "", signedBy: null, documentId: "" },
+      request: {
+        by: u.id,
+        name: text(String(u.name || ""), "Nom", 200, true),
+        clientName: own.name,
+        at: now,
+        urgent: p.urgent === true || p.urgent === "true" || p.urgent === "on",
+        access: text(p.access, "Accès", 300, true),
+      },
+    };
+    d.projects.push(result);
   } else if (action === "client.delete") {
     const client = ref(d, "clients", p.id);
     if (
@@ -2286,6 +2393,7 @@ function applyCommand(
     d.planning = d.planning.filter((x) => x !== r);
     result = { id: r.id };
   } else fail("Action inconnue.");
+  scopes.delete(d.clients);
   return { data: d, result };
 }
 module.exports = {
@@ -2319,6 +2427,8 @@ module.exports = {
   quoteDepositDue,
   quoteReferenceFor,
   securityReportNeeded,
+  isRegie,
+  clientScope,
   allowanceRates,
   ALLOWANCES,
   companyBilling,

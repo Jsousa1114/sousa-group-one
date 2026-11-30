@@ -29,6 +29,20 @@ async function hasProPermission(db, user, key) {
 async function requireProPermission(db, user, key, message) {
   if (!(await hasProPermission(db, user, key))) D.fail(message || "Permission requise.", 403);
 }
+async function notifyRepairRequest(db, project) {
+  const users = (await db.query("SELECT id,company FROM users WHERE role IN ('admin','direction','manager') AND disabled=false AND deleted_at IS NULL")).rows.filter(
+    (u) => u.company === "group" || u.company === project.company,
+  );
+  if (!users.length) return;
+  const r = project.request || {};
+  await notifyUsers(db, users.map((u) => u.id), {
+    title: r.urgent ? "Demande d’intervention URGENTE" : "Demande d’intervention",
+    body: `${r.clientName || "Un client"} : ${project.address}${project.repair?.problem ? " — " + String(project.repair.problem).slice(0, 120) : ""}`,
+    url: "/",
+    tag: "repair-request-" + project.id,
+    category: "projects",
+  });
+}
 async function enforceCommandPermission(db, user, body) {
   const action = String(body?.action || ""),
     collection = String(body?.collection || ""),
@@ -548,6 +562,8 @@ function routes(db) {
                 ? "finance"
                 : "projects",
         }).catch(() => {});
+      // A régie (or another client) asked for an intervention: whoever plans the work is told.
+      if (req.body.action === "repair.request" && out?.result?.id) notifyRepairRequest(db, out.result).catch(() => {});
       // Sending at issue, when the company switched it on (in the background, never blocking).
       if (["invoice.issue", "quote.issue"].includes(req.body.action) && req.body.payload?.id)
         require("./mail-routes")
