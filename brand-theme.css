@@ -28,12 +28,13 @@ body[data-brand="moving"]:not(.light) { --action:#F2647A; }
 body[data-brand="solar"]:not(.light) { --action:#3CCB82; }
 body[data-brand="events"]:not(.light) { --action:#B48AF8; }
 
-/* ---- Light: the same accents, darker to stay readable on white ---- */
+/* ---- Light (day): a soft blue-grey ground, cards almost white with a light shadow, white
+   fields; the same accents, darker to stay readable ---- */
 body.light[data-brand] {
-  --bg:#DCDCE0; --soft:#E6E6E9; --panel:#EEEEF0; --panel2:#D6D6DB;
-  --border:#C6C6CD; --text:#18181B; --muted:#505058;
+  --bg:#E2E4E9; --soft:#EFF1F4; --panel:#F8F9FB; --panel2:#E9ECF0;
+  --border:#D3D7DE; --text:#15171C; --muted:#525866;
   --action:#2B2F36; --on-action:#FFFFFF;
-  --shadow:0 6px 24px #18181B0d;
+  --shadow:0 1px 2px rgba(16,24,40,.06), 0 2px 8px rgba(16,24,40,.04);
   color-scheme:light;
 }
 body.light[data-brand="electricite"] { --action:#8C4409; }
@@ -83,23 +84,33 @@ body[data-brand="events"] { --brand-line:#B48AF8; }
 /* ---- Day mode: a light menu beside a slightly darker working area ---- */
 body.light[data-brand] { --brand-dark:var(--action); }
 body.light[data-brand] .sidebar {
-  --text:#18181B; --muted:#46464E; --panel:#E4E4E8; --panel2:#C2C2C9; --border:#B2B2BA;
-  --soft:#C9C9CF; --accent-soft:color-mix(in srgb, var(--brand-fill) 24%, #C9C9CF); --action:var(--brand-dark);
-  background:#C9C9CF; border-right:1px solid #AFAFB7; color:var(--text); color-scheme:light;
+  --text:#15171C; --muted:#464B56; --panel:#EDEFF3; --panel2:#C3C8D0; --border:#B7BCC6;
+  --soft:#CDD1D8; --accent-soft:color-mix(in srgb, var(--brand-fill) 24%, #CDD1D8); --action:var(--brand-dark);
+  background:#CDD1D8; border-right:1px solid #B9BEC8; color:var(--text); color-scheme:light;
 }
-body.light[data-brand] .side-brand span { color:#46464E; }
-body.light[data-brand] .company-box { background:#E4E4E8; border-color:#B2B2BA; }
-body.light[data-brand] .company-box label { color:#46464E; }
-body.light[data-brand] .company-box select { color:#18181B; }
-body.light[data-brand] .company-box select option { background:#E4E4E8; color:#18181B; }
-body.light[data-brand] .sidebar nav { scrollbar-color:#A6A6AF transparent; }
-body.light[data-brand] .nav-item { color:#2E2E33; }
-body.light[data-brand] .nav-item:hover { color:#18181B; background:#BDBDC4; }
-body.light[data-brand] .nav-item.active { color:#18181B; background:var(--accent-soft); box-shadow:inset 3px 0 var(--brand-dark); }
+body.light[data-brand] .side-brand span { color:#464B56; }
+body.light[data-brand] .company-box { background:#EDEFF3; border-color:#B7BCC6; }
+body.light[data-brand] .company-box label { color:#464B56; }
+body.light[data-brand] .company-box select { color:#15171C; background:transparent; }
+body.light[data-brand] .company-box select option { background:#FFFFFF; color:#15171C; }
+body.light[data-brand] .sidebar nav { scrollbar-color:#A9AFBA transparent; }
+body.light[data-brand] .nav-item { color:#2A2E36; }
+body.light[data-brand] .nav-item:hover { color:#15171C; background:#C2C7CF; }
+body.light[data-brand] .nav-item.active { color:#15171C; background:var(--accent-soft); box-shadow:inset 3px 0 var(--brand-dark); }
 body.light[data-brand] .nav-item.active .nav-icon { color:var(--brand-dark); }
-body.light[data-brand] .side-bottom { border-top:1px solid #B6B6BE; }
-body.light[data-brand] .sidebar .btn { color:#2E2E33; background:#E4E4E8; border:1px solid #B2B2BA; }
-body.light[data-brand] .sidebar .btn:hover { color:#18181B; background:#D3D3D8; }
+body.light[data-brand] .side-bottom { border-top:1px solid #BCC1CA; }
+body.light[data-brand] .sidebar .btn { color:#2A2E36; background:#EDEFF3; border:1px solid #B7BCC6; }
+body.light[data-brand] .sidebar .btn:hover { color:#15171C; background:#E1E4EA; }
+
+/* Day mode: fields in white, clearly set apart from the card they sit on. */
+body.light[data-brand] :is(.modal, #content) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) {
+  background:#FFFFFF; border-color:#C5CAD3;
+}
+body.light[data-brand] :is(.modal, #content) :is(input, select, textarea):focus { border-color:var(--action); }
+body.light[data-brand] .lt-search { background:#FFFFFF; border-color:#C5CAD3; }
+body.light[data-brand] .lt-search input { border:0; background:transparent; }
+/* Day mode: the planning on a light sheet instead of the page background. */
+body.light[data-brand] .planning-scroll { background:var(--soft); }
 
 /* ---- A fine line of the company's colour along the top, as under the logos ---- */
 .topbar { box-shadow:inset 0 2px 0 var(--brand-fill); }
