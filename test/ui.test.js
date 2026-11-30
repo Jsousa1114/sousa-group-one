@@ -120,7 +120,7 @@ async function setup(
 // reached as a person would: its section first, then its tab.
 const SECTION_OF = {
   dashboard: "home", messages: "communication", mailbox: "communication", whatsapp: "communication", phone: "communication",
-  projects: "work", clients: "work", maintenance: "work", documents: "work",
+  projects: "work", clients: "work", surveys: "work", maintenance: "work", documents: "work",
   planning: "team", time: "team", absences: "team", employees: "team",
   quotes: "money", invoices: "money", payments: "money", expenses: "money",
   inventory: "stock", tools: "stock", vehicles: "stock", suppliers: "stock",
