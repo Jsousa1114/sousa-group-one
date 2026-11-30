@@ -1039,6 +1039,7 @@ function render() {
   if (page === "phone") window.SGOPhone?.render?.($("phoneRoot"));
   if (page === "trade") window.SGOTrade?.render?.($("tradeRoot"));
   if (page === "surveys") window.SGOSurveys?.render?.($("surveyRoot"));
+  if (page === "time") window.SGOTime?.render?.($("timeRoot"));
   if (page === "advanced" && window.SGOP2Center?.render)
     window.SGOP2Center.render($("p2Standalone")).catch((e) => notice(e.message));
   if (page === "pro" && window.SGOProSuite?.render)
@@ -1251,9 +1252,12 @@ function quickActions() {
     if (can(ops) && window.SGORepair) action("repair", "Dépannage", 'data-repair-action="new"');
     if (can(ops)) action("clients", "Nouveau client", 'data-action="new" data-id="clients"');
     if (can(ops)) action("planning", "Planifier", 'data-action="new" data-id="planning"');
+    // The clock, one touch away for whoever has an employee card.
+    if (role === "employee" && profile.employee_id && has("time") && window.SGOTime) action("time", "Pointer", 'data-shortcut="time"');
     if (role === "employee" && has("planning") && todayStops(profile.employee_id).length)
       action("go", "Y aller", `data-action="go-tour" data-id="${esc(profile.employee_id)}"`);
     if (role === "employee" && has("planning")) action("planning", "Mon planning", 'data-shortcut="planning"');
+    if (role !== "employee" && profile.employee_id && has("time") && window.SGOTime) action("time", "Pointer", 'data-shortcut="time"');
     if (can([...hr, "manager", "employee"]) && has("time")) action("time", "Ajouter des heures", 'data-action="time-add"');
     if (!can(fin) && has("surveys") && window.SGOSurveys) action("surveys", "Nouveau relevé", 'data-survey-action="new"');
     if (role === "employee" && has("absences")) action("absences", "Demander une absence", 'data-action="absence-form"');
@@ -2504,7 +2508,8 @@ function reportsView() {
 }
 const views = {
   dashboard,
-  time: timeView,
+  // The hours page of « time-suite.js » (clock, day form, planning, expenses); this one without it.
+  time: () => (window.SGOTime ? '<div id="timeRoot" class="tm-root"></div>' : timeView()),
   planning: planningView,
   absences: absenceView,
   projects: () =>
@@ -4742,7 +4747,17 @@ function csvCell(v) {
   return '"' + s.replaceAll('"', '""') + '"';
 }
 function exportData(k) {
-  const rows = visible(k);
+  // Hours: the expenses of each period as readable columns.
+  const rows =
+    k === "time"
+      ? visible(k).map(({ allowances, ...t }) => ({
+          ...t,
+          salarie: name("employees", t.employeeId),
+          chantier: name("projects", t.project),
+          fraisCHF: (allowances || []).reduce((n, a) => n + Number(a.amount || 0), 0).toFixed(2),
+          frais: (allowances || []).map((a) => `${a.label}${a.type === "km" ? " " + a.qty + " km" : ""}${a.note ? " (" + a.note + ")" : ""} ${Number(a.amount).toFixed(2)}`).join(" ; "),
+        }))
+      : visible(k);
   if (!rows.length) return toast("Aucune donnée à exporter.");
   const keys = [...new Set(rows.flatMap(Object.keys))].filter(
     (k) => !["lines", "team"].includes(k),
@@ -5510,7 +5525,7 @@ document.addEventListener("click", async (e) => {
     else if (a === "employee-document") employeeDocument(id);
     else if (a === "employee-assets") employeeAssets(id);
     else if (a === "user-form") userForm();
-    else if (a === "time-add") manualTimeForm();
+    else if (a === "time-add") window.SGOTime ? window.SGOTime.addHours() : manualTimeForm();
     else if (a === "employee-companies") {
       const employee = find("employees", id);
       const memberships = [employee.company, ...(employee.companies || [])];
@@ -6031,6 +6046,7 @@ window.SGOMenu = {
 };
 window.SGOChatCore = {
   assetModal,
+  deleteRecordButton,
   // A draft quote opened to be completed (prices to check); once saved, the quote is shown.
   editQuote: (id) => {
     const r = find("quotes", id);
