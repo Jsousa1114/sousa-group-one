@@ -129,8 +129,62 @@ const navSections = [
   { id: "admin", label: "Administration", icon: "admin", pages: ["companies", "users", "audit"] },
 ];
 const navigationGroups = navSections.map((s) => [s.label, s.pages]);
+// « Personnaliser le menu »: the person's own arrangement, else the one the administration chose for
+// everyone, else the menu above. Kept on the server (and on this device, to show it at once).
+let uiLayout = { mine: null, shared: null, canShare: false },
+  uiLayoutFor = null;
+const activeLayout = () => uiLayout.mine || uiLayout.shared || null;
+const layoutKey = () => "sgo.layout." + (profile?.id ?? "");
+function loadLayout() {
+  if (!profile || uiLayoutFor === profile.id) return;
+  uiLayoutFor = profile.id;
+  uiLayout = { mine: null, shared: null, canShare: false };
+  try {
+    const cached = JSON.parse(localStorage.getItem(layoutKey()) || "null");
+    if (cached && typeof cached === "object") uiLayout = { mine: cached.mine || null, shared: cached.shared || null, canShare: !!cached.canShare };
+  } catch {
+    /* only a convenience */
+  }
+  api("layout")
+    .then((out) => out && "mine" in out && setLayoutState(out))
+    .catch(() => {});
+}
+function setLayoutState(out) {
+  const next = { mine: out.mine || null, shared: out.shared || null, canShare: !!out.canShare };
+  const changed = JSON.stringify(next) !== JSON.stringify(uiLayout);
+  uiLayout = next;
+  try {
+    localStorage.setItem(layoutKey(), JSON.stringify(next));
+  } catch {
+    /* only a convenience */
+  }
+  if (changed && profile && state) render();
+}
+// The sections in the chosen order, with their chosen names and pages. A page the arrangement does
+// not know yet (added to the application since) goes to its usual section; hidden pages are left out
+// of the menu (they can still be opened from a button or a link).
+function arrangedSections(layout = activeLayout()) {
+  if (!layout?.sections?.length && !layout?.hidden?.length) return navSections;
+  const builtIn = new Map(navSections.map((x) => [x.id, x]));
+  const known = new Set(navSections.flatMap((x) => x.pages));
+  const used = new Set();
+  const out = [];
+  for (const x of layout.sections || []) {
+    const base = builtIn.get(x.id);
+    if ((!base && !x.custom) || out.some((o) => o.id === x.id)) continue;
+    const pages = (x.pages || []).filter((k) => known.has(k) && !used.has(k));
+    pages.forEach((k) => used.add(k));
+    const name = String(x.label || "").trim();
+    out.push({ id: x.id, label: name || base?.label || "Rubrique", renamed: !!name && name !== base?.label, icon: base?.icon || pages[0] || "dashboard", pages, custom: !base });
+  }
+  for (const x of navSections) if (!out.some((o) => o.id === x.id)) out.push({ ...x, pages: [] });
+  for (const x of navSections) for (const k of x.pages) if (!used.has(k)) out.find((o) => o.id === x.id).pages.push(k);
+  const hidden = new Set((layout.hidden || []).filter((k) => k !== "dashboard"));
+  return out.map((x) => ({ ...x, icon: x.custom ? x.pages.find((k) => !hidden.has(k)) || x.icon : x.icon, pages: x.pages.filter((k) => !hidden.has(k)) }));
+}
 // What the person calls things: a client's « Gestion » is their own space.
 function sectionLabel(s) {
+  if (s.renamed || s.custom) return s.label;
   if (s.id === "manage") return profile?.role === "client" ? "Mon espace" : profile?.role === "employee" ? "Outils" : s.label;
   return s.label;
 }
@@ -158,7 +212,7 @@ function pageAvailable(k) {
   );
 }
 function availableSections() {
-  return navSections.map((s) => ({ ...s, pages: s.pages.filter(pageAvailable) })).filter((s) => s.pages.length);
+  return arrangedSections().map((s) => ({ ...s, pages: s.pages.filter(pageAvailable) })).filter((s) => s.pages.length);
 }
 function pageUnread(k) {
   if (k === "messages") return Object.values(messageStats || {}).reduce((total, stat) => total + Number(stat?.unread || 0), 0);
@@ -263,6 +317,8 @@ const UI_ICONS = {
   send: '<path d="M4 12 20 4l-5 16-3-7-8-1Z"/><path d="m12 13 8-9"/>',
   "arrow-left": '<path d="M19 12H5M11 6l-6 6 6 6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  "eye-off": '<path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.3 4.2M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7a9.9 9.9 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   "arrow-up": '<path d="M12 19V5M6 11l6-6 6 6"/>',
   "arrow-down": '<path d="M12 5v14M6 13l6 6 6-6"/>',
   grip: '<circle cx="9" cy="6" r="1.3" fill="currentColor"/><circle cx="15" cy="6" r="1.3" fill="currentColor"/><circle cx="9" cy="12" r="1.3" fill="currentColor"/><circle cx="15" cy="12" r="1.3" fill="currentColor"/><circle cx="9" cy="18" r="1.3" fill="currentColor"/><circle cx="15" cy="18" r="1.3" fill="currentColor"/>',
@@ -707,6 +763,7 @@ async function refresh(renderNow = true) {
     revision = out.revision;
     profile = out.profile;
     contacts = out.contacts;
+    loadLayout();
     sessionStorage.setItem(
       "sgo_offline_snapshot",
       JSON.stringify({
@@ -941,7 +998,7 @@ function render() {
   }
   const bottom = $("bottomNav");
   if (bottom) {
-    const wanted = BOTTOM_SECTIONS[profile.role] || BOTTOM_SECTIONS.default;
+    const wanted = activeLayout()?.bottom?.length ? activeLayout().bottom : BOTTOM_SECTIONS[profile.role] || BOTTOM_SECTIONS.default;
     const shown = wanted.map((id) => sections.find((x) => x.id === id)).filter(Boolean).slice(0, 4);
     bottom.innerHTML =
       shown
@@ -949,7 +1006,7 @@ function render() {
           const n = sec.pages.reduce((t, k) => t + pageUnread(k), 0);
           const active = current?.id === sec.id;
           // Short words for the phone bar.
-          const label = sec.id === "communication" ? "Messages" : sectionLabel(sec);
+          const label = sec.id === "communication" && !sec.renamed ? "Messages" : sectionLabel(sec);
           return `<button type="button" class="bottom-item ${active ? "active" : ""}" data-section="${sec.id}" ${active ? 'aria-current="page"' : ""} aria-label="${esc(sectionLabel(sec))}">${navigationIcon(sec.icon)}<span>${esc(label)}</span>${unreadBadge(n)}</button>`;
         })
         .join("") +
@@ -1174,13 +1231,8 @@ function clientMaintenanceView() {
   );
 }
 
-// Home: what to do first (big buttons), what is waiting (a list that opens the right page),
-// and a few numbers that matter. Each role sees its own.
-function dashboard() {
-  if (profile.role === "client") return clientHome();
-  const first = esc(profile.name.split(" ")[0]);
-  const todayIso = today();
-  const startOfMonth = todayIso.slice(0, 8) + "01";
+// The big buttons of the home page this person may use, in the usual order.
+function quickActions() {
   const role = profile.role;
   const has = (k) => pageAvailable(k);
   const quick = [];
@@ -1208,9 +1260,29 @@ function dashboard() {
     if (has("phone")) action("phone", "Appeler", 'data-shortcut="phone"');
     if (has("messages")) action("messages", "Messages", 'data-shortcut="messages"');
   }
+  return quick;
+}
+// The buttons chosen in « Personnaliser le menu » (order, hidden ones), else the first eight.
+function arrangedQuickActions(layout = activeLayout()) {
+  const all = quickActions();
+  const q = layout?.quick;
+  if (!q) return all.slice(0, 8);
+  const order = q.order || [];
+  const rank = (x) => (order.includes(x.label) ? order.indexOf(x.label) : order.length + all.indexOf(x));
+  return all.filter((x) => !(q.hidden || []).includes(x.label)).sort((a, b) => rank(a) - rank(b)).slice(0, 12);
+}
+// Home: what to do first (big buttons), what is waiting (a list that opens the right page),
+// and a few numbers that matter. Each role sees its own.
+function dashboard() {
+  if (profile.role === "client") return clientHome();
+  const first = esc(profile.name.split(" ")[0]);
+  const todayIso = today();
+  const startOfMonth = todayIso.slice(0, 8) + "01";
+  const role = profile.role;
+  const has = (k) => pageAvailable(k);
+  const quick = arrangedQuickActions();
   const quickHtml = quick.length
     ? `<section class="home-quick" aria-label="Actions rapides"><h2 class="home-title">Que voulez-vous faire ?</h2><div class="home-quick-grid">${quick
-        .slice(0, 8)
         .map((q) => `<button type="button" class="home-action" ${q.attrs}><span class="home-action-icon">${navigationIcon(q.icon)}</span><span>${esc(q.label)}</span></button>`)
         .join("")}</div></section>`
     : "";
@@ -5928,6 +6000,19 @@ window.addEventListener("online", () => {
     .catch(() => null)
     .finally(() => refresh().catch(() => {}));
 });
+window.SGOMenu = {
+  builtIn: () => navSections,
+  arranged: (layout) => arrangedSections(layout),
+  pageLabel,
+  pageAvailable,
+  icon: (k) => navigationIcon(k),
+  quickActions: () => quickActions(),
+  bottomDefault: () => BOTTOM_SECTIONS[profile?.role] || BOTTOM_SECTIONS.default,
+  layouts: () => uiLayout,
+  sectionLabel: (s) => sectionLabel(s),
+  setLayouts: (out) => setLayoutState(out),
+  isClient: () => profile?.role === "client",
+};
 window.SGOChatCore = {
   assetModal,
   // A draft quote opened to be completed (prices to check); once saved, the quote is shown.

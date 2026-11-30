@@ -208,6 +208,54 @@ test("company logos resolve generated IDs in navigation and company rows", async
     h.close();
   }
 });
+test("the menu follows the chosen arrangement: order, names, pages moved or hidden, phone bar, home buttons", async () => {
+  const h = await setup();
+  try {
+    const d = h.w.document;
+    const sections = () => [...d.querySelectorAll("#nav [data-section]")].map((b) => b.textContent.trim());
+    assert.equal(sections()[0], "Accueil");
+    h.w.SGOMenu.setLayouts({
+      mine: {
+        sections: [
+          { id: "work", label: "Terrain", pages: ["surveys", "projects", "clients"] },
+          { id: "c1", custom: true, label: "Mes favoris", pages: ["quotes", "invoices"] },
+          { id: "home", pages: ["dashboard"] },
+        ],
+        hidden: ["maintenance", "documents", "dashboard"],
+        bottom: ["c1", "work", "home"],
+        quick: { order: ["Nouvelle facture", "Nouveau devis"], hidden: ["Planifier"] },
+      },
+      shared: null,
+    });
+    // Sections: the chosen ones first, in order, renamed; the others after, as usual.
+    assert.deepEqual(sections().slice(0, 4), ["Terrain", "Mes favoris", "Accueil", "Communication"]);
+    // The tabs of « Terrain »: in the chosen order; the hidden pages are not there; pages not
+    // placed (added since) keep their usual section.
+    d.querySelector('#nav [data-section="work"]').click();
+    const tabs = [...d.querySelectorAll("#sectionTabs [data-page]")].map((t) => t.dataset.page);
+    assert.deepEqual(tabs.slice(0, 3), ["surveys", "projects", "clients"]);
+    assert.ok(!tabs.includes("maintenance") && !tabs.includes("documents"));
+    assert.equal(d.body.dataset.view, "surveys", "the section opens on its first page");
+    // A page moved to another section is not in its old one any more.
+    d.querySelector('#nav [data-section="money"]').click();
+    assert.deepEqual([...d.querySelectorAll("#sectionTabs [data-page]")].map((t) => t.dataset.page), ["payments", "expenses"]);
+    d.querySelector('#nav [data-section="c1"]').click();
+    assert.equal(d.body.dataset.view, "quotes");
+    // The home page cannot be hidden; the phone bar shows the chosen sections.
+    assert.ok(d.querySelector('#nav [data-section="home"]'));
+    assert.deepEqual([...d.querySelectorAll("#bottomNav [data-section]")].map((b) => b.dataset.section), ["c1", "work", "home"]);
+    // The home buttons: chosen order, the hidden one gone.
+    d.querySelector('#nav [data-section="home"]').click();
+    const quick = [...d.querySelectorAll(".home-action")].map((b) => b.textContent.trim());
+    assert.deepEqual(quick.slice(0, 2), ["Nouvelle facture", "Nouveau devis"]);
+    assert.ok(!quick.includes("Planifier"));
+    // Back to the usual menu.
+    h.w.SGOMenu.setLayouts({ mine: null, shared: null });
+    assert.deepEqual(sections().slice(0, 3), ["Accueil", "Communication", "Chantiers"]);
+  } finally {
+    h.close();
+  }
+});
 test("quote lines are put in the chosen order: arrows, keyboard, a line added just below", async () => {
   const h = await setup();
   try {
