@@ -74,7 +74,7 @@
         <article><b>${money(a.kpis?.expenses)}</b><span>Dépenses</span></article>
         <article><b>${money(c.total)}</b><span>Trésorerie prévisionnelle nette</span></article>
       </div>
-      ${card("Prévision de trésorerie · 120 jours",`<div class="p2-chart">${(c.rows||[]).map(x=>`<div><span>${esc(x.week)}</span><i style="--p:${Math.max(3,Math.round(Math.abs(x.net)/max*100))}%"></i><b>${money(x.net)}</b></div>`).join("")||"<p>Aucun flux futur.</p>"}</div>`)}
+      ${card("Prévision de trésorerie · 120 jours",`<div class="p2-chart">${(c.rows||[]).map(x=>`<div><span>${esc(x.week)}</span><i data-pct="${Math.max(3,Math.round(Math.abs(x.net)/max*100))}"></i><b>${money(x.net)}</b></div>`).join("")||"<p>Aucun flux futur.</p>"}</div>`)}
       <div class="p2-grid">
         ${card("Rentabilité par entreprise",`<div class="table"><table><thead><tr><th>Entreprise</th><th>CA</th><th>Coûts</th><th>Marge brute</th></tr></thead><tbody>${(a.byCompany||[]).map(x=>`<tr><td>${esc(x.name)}</td><td>${money(x.revenue)}</td><td>${money(x.projectCost)}</td><td>${money((Number(x.revenue)||0)-(Number(x.projectCost)||0))}</td></tr>`).join("")}</tbody></table></div>`)}
         ${card("Rentabilité par client",`<div class="table"><table><thead><tr><th>Client</th><th>CA</th><th>Encaissé</th><th>Ouvert</th></tr></thead><tbody>${byClient.map(x=>`<tr><td>${esc(x.name)}</td><td>${money(x.revenue)}</td><td>${money(x.paid)}</td><td>${money(x.outstanding)}</td></tr>`).join("")}</tbody></table></div>`)}

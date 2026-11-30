@@ -109,6 +109,15 @@ function routes(db) {
     return { data, user, view: D.viewState(data, user) };
   }
 
+  // Whether this person may see margins (asked once by the app, never refused).
+  r.get(
+    "/access",
+    wrap(async (req, res) => {
+      const { user } = await context(req);
+      res.json({ margins: await marginVisible(db, user) });
+    }),
+  );
+
   r.get(
     "/project/:id",
     wrap(async (req, res) => {

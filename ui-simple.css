@@ -391,6 +391,11 @@ body:not(.light) .pj-icon-btn:hover { color:#ffadb5; border-color:#63303a; backg
 .rp-title .ui-icon { width: 18px; height: 18px; color: var(--action); }
 .rp-report { padding: 14px; border: 1px solid var(--border); border-radius: 12px; }
 .rp-now { min-height: 0; padding: 0; margin-left: 6px; font-size: .82rem; font-weight: 600; }
+/* Arrival / departure: the label names the time field; « Maintenant » is a separate button. */
+.rp-time { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.rp-time-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 2px; }
+.rp-time-head label { margin: 0; }
+.rp-time input { width: 100%; min-width: 0; }
 .rp-duration { margin: -4px 0 0; }
 .rp-more summary { cursor: pointer; color: var(--action); font-weight: 600; padding: 4px 0; }
 .rp-more[open] summary { margin-bottom: 8px; }
@@ -1064,3 +1069,6 @@ label.qq-mode { position: relative; }
   .tm-actions .btn { justify-content:center; }
   .tm-actions .btn:first-child { grid-column:1 / -1; }
 }
+
+/* Progress bars of the « Centre de gestion » projects: their width comes from data-pct (--p). */
+.pro-project-progress i { width:var(--p, 0); }

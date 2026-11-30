@@ -176,6 +176,9 @@ test("credit notes lower the invoice's balance (not money received); old ones ap
 
 test("profitability: who may see it, the project sheet, the dashboard, the analytics and the settings", async () => {
   assert.equal((await call("profit/project/SH-1", "manager")).status, 403, "margins: management and accounting");
+  // The app asks first, so that those without access never get a refused request.
+  assert.deepEqual((await call("profit/access", "manager")).data, { margins: false });
+  assert.deepEqual((await call("profit/access", "accounting")).data, { margins: true });
   const r = await call("profit/project/SH-1", "accounting");
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const f = r.data.profit;
