@@ -261,6 +261,9 @@ const UI_ICONS = {
   send: '<path d="M4 12 20 4l-5 16-3-7-8-1Z"/><path d="m12 13 8-9"/>',
   "arrow-left": '<path d="M19 12H5M11 6l-6 6 6 6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  "arrow-up": '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  "arrow-down": '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  grip: '<circle cx="9" cy="6" r="1.3" fill="currentColor"/><circle cx="15" cy="6" r="1.3" fill="currentColor"/><circle cx="9" cy="12" r="1.3" fill="currentColor"/><circle cx="15" cy="12" r="1.3" fill="currentColor"/><circle cx="9" cy="18" r="1.3" fill="currentColor"/><circle cx="15" cy="18" r="1.3" fill="currentColor"/>',
   users: '<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M17 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 5v2"/>',
   building: '<path d="M3 21V6h11v15M14 11h7v10M7 10h3M7 14h3M7 18h3M17 15h1M17 18h1"/>',
   message: '<path d="M21 11a8 8 0 0 1-8 8H7l-4 3V11a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/><path d="M8 9h8M8 13h5"/>',
@@ -2866,8 +2869,11 @@ function formShell(fields, kind, extra = "", title = "Ajouter") {
     `<form id="entityForm" method="post" data-kind="${esc(kind)}">${fields.map(field).join("")}${extra}<p id="formError" role="alert" class="error"></p><div class="form-actions">${btn("Annuler", "close-modal")}<button type="submit" class="btn primary">Enregistrer</button></div></form>`,
   );
 }
+// One line of a quote / invoice. Its head: a handle to drag it (mouse or finger, or the arrow keys),
+// its number, and buttons to move it up or down, add a line just below, or remove it.
+const lineTool = (action, icon, label) => `<button type="button" class="line-tool" data-action="${action}" aria-label="${label}" title="${label}">${uiIcon(icon)}</button>`;
 function lineRow(l = {}) {
-  return `<div class="invoice-line"><label>Description<input name="lineDescription" required maxlength="500" value="${esc(l.description || "")}"></label><label class="line-details">Détails de la prestation<textarea name="lineDetails" maxlength="5000" rows="3">${esc(l.details || "")}</textarea></label><label>Quantité<input name="lineQuantity" type="number" step="0.001" min="0.001" value="${esc(l.quantity ?? 1)}" required></label><label>Unité<input name="lineUnit" maxlength="30" value="${esc(l.unit || "pcs")}"></label><div class="line-cost"><span class="line-cost-title">${uiIcon("lock")} Pour vous — pas sur le devis</span><label>Prix d’achat HT<input name="lineCost" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Ex. 60" value="${esc(l.cost ?? "")}"></label><label>Majoration %<input name="lineMarkup" type="number" step="0.1" min="0" max="1000" inputmode="decimal" placeholder="Ex. 15" value="${esc(l.markup ?? "")}"></label><span class="line-margin muted" data-line-margin></span></div><label>Prix HT CHF<input name="linePrice" type="number" step="0.01" min="0" value="${esc(l.unitPrice ?? "")}" required></label><label>Remise %<input name="lineDiscount" type="number" step="0.01" min="0" max="100" value="${esc(l.discount ?? 0)}" required></label><label>TVA %<input name="lineVat" type="number" step="0.01" min="0" max="100" list="vatRates" value="${esc(l.vatRate ?? 0)}" required></label>${btn("Retirer", "remove-line")}</div>`;
+  return `<div class="invoice-line"><div class="line-head"><button type="button" class="line-grip" aria-label="Déplacer la ligne (glisser, ou flèches haut et bas)" title="Glisser pour déplacer la ligne">${uiIcon("grip")}</button><span class="line-no">Ligne</span><span class="line-name"></span><span class="line-tools">${lineTool("line-up", "arrow-up", "Monter la ligne")}${lineTool("line-down", "arrow-down", "Descendre la ligne")}${lineTool("line-add-below", "plus", "Ajouter une ligne en dessous")}${lineTool("remove-line", "trash", "Retirer la ligne")}</span></div><label>Description<input name="lineDescription" required maxlength="500" value="${esc(l.description || "")}"></label><label class="line-details">Détails de la prestation<textarea name="lineDetails" maxlength="5000" rows="3">${esc(l.details || "")}</textarea></label><label>Quantité<input name="lineQuantity" type="number" step="0.001" min="0.001" value="${esc(l.quantity ?? 1)}" required></label><label>Unité<input name="lineUnit" maxlength="30" value="${esc(l.unit || "pcs")}"></label><div class="line-cost"><span class="line-cost-title">${uiIcon("lock")} Pour vous — pas sur le devis</span><label>Prix d’achat HT<input name="lineCost" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Ex. 60" value="${esc(l.cost ?? "")}"></label><label>Majoration %<input name="lineMarkup" type="number" step="0.1" min="0" max="1000" inputmode="decimal" placeholder="Ex. 15" value="${esc(l.markup ?? "")}"></label><span class="line-margin muted" data-line-margin></span></div><label>Prix HT CHF<input name="linePrice" type="number" step="0.01" min="0" value="${esc(l.unitPrice ?? "")}" required></label><label>Remise %<input name="lineDiscount" type="number" step="0.01" min="0" max="100" value="${esc(l.discount ?? 0)}" required></label><label>TVA %<input name="lineVat" type="number" step="0.01" min="0" max="100" list="vatRates" value="${esc(l.vatRate ?? 0)}" required></label></div>`;
 }
 function financeLines(f = $("entityForm")) {
   return [...f.querySelectorAll(".invoice-line")].map((row) =>
@@ -2887,6 +2893,7 @@ function financeLines(f = $("entityForm")) {
   );
 }
 function financeTotals() {
+  renumberLines();
   if (!$("financeTotals")) return;
   try {
     const t = SousaFinance.calculate(financeLines());
@@ -2951,6 +2958,149 @@ function showMaterialMargin() {
   box.hidden = !buy;
   if (buy) box.textContent = `Pour vous (pas sur le devis) : matériel acheté ${money(buy)} HT · revendu ${money(sell)} HT · marge ${money(sell - buy)} (${Math.round(((sell - buy) / buy) * 1000) / 10} %)`;
 }
+// ---- The order of the lines: the document lists them in the order shown here ----
+function renumberLines() {
+  const list = $("lines");
+  if (!list) return;
+  const rows = [...list.querySelectorAll(":scope > .invoice-line")];
+  rows.forEach((row, i) => {
+    const no = row.querySelector(".line-no");
+    if (no) no.textContent = `Ligne ${i + 1}`;
+    const name = row.querySelector(".line-name");
+    if (name) name.textContent = row.querySelector("[name=lineDescription]")?.value.trim() || "Sans description";
+    const up = row.querySelector('[data-action="line-up"]'),
+      down = row.querySelector('[data-action="line-down"]');
+    if (up) up.disabled = i === 0;
+    if (down) down.disabled = i === rows.length - 1;
+    row.querySelector(".line-grip")?.setAttribute("aria-label", `Déplacer la ligne ${i + 1} sur ${rows.length} (glisser, ou flèches haut et bas)`);
+  });
+  list.classList.toggle("single-line", rows.length < 2);
+}
+function lineMoved(row) {
+  const rows = [...$("lines").querySelectorAll(":scope > .invoice-line")];
+  renumberLines();
+  financeTotals();
+  row.classList.remove("line-moved");
+  void row.offsetWidth;
+  row.classList.add("line-moved");
+  setTimeout(() => row.classList.remove("line-moved"), 1000);
+  if ($("linesLive")) $("linesLive").textContent = `Ligne déplacée en position ${rows.indexOf(row) + 1} sur ${rows.length}.`;
+}
+function moveLine(row, step, focus) {
+  const list = row?.parentElement,
+    other = step < 0 ? row?.previousElementSibling : row?.nextElementSibling;
+  if (!list || !other?.classList.contains("invoice-line")) return;
+  list.insertBefore(step < 0 ? row : other, step < 0 ? other : row);
+  lineMoved(row);
+  row.scrollIntoView?.({ block: "nearest" });
+  // Keep the focus where it was (a moved element loses it); on a button now disabled, on the handle.
+  (focus && !focus.disabled ? focus : row.querySelector(".line-grip"))?.focus();
+}
+function addLineBelow(row) {
+  row.insertAdjacentHTML("afterend", lineRow());
+  financeTotals();
+  row.nextElementSibling?.querySelector("[name=lineDescription]")?.focus();
+}
+// Dragging by the handle (mouse, finger or pen): the line follows the pointer and takes its place
+// among the others; near the top or bottom of the window, the form scrolls.
+let lineDrag = null;
+function scrollBox(el) {
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const { overflowY } = getComputedStyle(p);
+    if (/(auto|scroll)/.test(overflowY) && p.scrollHeight > p.clientHeight) return p;
+  }
+  return document.scrollingElement || document.documentElement;
+}
+function placeDraggedLine(d) {
+  const others = [...d.list.querySelectorAll(":scope > .invoice-line")].filter((r) => r !== d.row);
+  const before =
+    others.find((r) => {
+      const box = r.getBoundingClientRect();
+      return d.y < box.top + box.height / 2;
+    }) || null;
+  if (before ? d.row.nextElementSibling !== before : d.list.lastElementChild !== d.row) {
+    d.list.insertBefore(d.row, before);
+    renumberLines();
+    try {
+      d.grip.setPointerCapture(d.id);
+    } catch {
+      /* the pointer may already be released */
+    }
+  }
+  d.row.style.transform = "";
+  const top = d.row.getBoundingClientRect().top,
+    area = d.list.getBoundingClientRect(),
+    want = Math.min(Math.max(d.y - d.grab, area.top - 8), area.bottom - d.row.offsetHeight + 8);
+  d.row.style.transform = `translateY(${Math.round(want - top)}px)`;
+}
+// Once the pointer really moves, the lines fold down to their title so that the whole order fits
+// on the screen; the handle stays under the finger.
+function startLineDrag(d) {
+  d.started = true;
+  if (document.activeElement && d.list.contains(document.activeElement)) document.activeElement.blur();
+  const before = d.grip.getBoundingClientRect().top;
+  d.row.classList.add("line-dragging");
+  d.list.classList.add("lines-sorting");
+  d.scroller.scrollTop += d.grip.getBoundingClientRect().top - before;
+  d.grab = d.y0 - d.row.getBoundingClientRect().top;
+}
+function lineDragTick() {
+  const d = lineDrag;
+  if (!d) return;
+  if (!d.started) {
+    if (Math.abs(d.y - d.y0) > 6) startLineDrag(d);
+    d.frame = requestAnimationFrame(lineDragTick);
+    return;
+  }
+  const page = d.scroller === document.scrollingElement || d.scroller === document.documentElement;
+  const box = page ? { top: 0, bottom: innerHeight } : d.scroller.getBoundingClientRect();
+  const edge = Math.min(80, (box.bottom - box.top) / 4);
+  const speed = d.y < box.top + edge ? -(box.top + edge - d.y) / 4 : d.y > box.bottom - edge ? (d.y - box.bottom + edge) / 4 : 0;
+  if (speed) d.scroller.scrollTop += Math.max(-22, Math.min(22, Math.round(speed)));
+  placeDraggedLine(d);
+  d.frame = requestAnimationFrame(lineDragTick);
+}
+function endLineDrag(e) {
+  const d = lineDrag;
+  if (!d || (e && e.pointerId !== d.id)) return;
+  lineDrag = null;
+  cancelAnimationFrame(d.frame);
+  if (!d.started) return;
+  d.row.style.transform = "";
+  // The lines unfold; the moved one stays where it was dropped.
+  const top = d.row.getBoundingClientRect().top;
+  d.row.classList.remove("line-dragging");
+  d.list.classList.remove("lines-sorting");
+  d.scroller.scrollTop += d.row.getBoundingClientRect().top - top;
+  if ([...d.list.children].indexOf(d.row) !== d.start) lineMoved(d.row);
+}
+document.addEventListener("pointerdown", (e) => {
+  const grip = e.target.closest?.(".line-grip");
+  if (!grip || lineDrag || (e.pointerType === "mouse" && e.button !== 0)) return;
+  const row = grip.closest(".invoice-line"),
+    list = row?.parentElement;
+  if (!row || !list || list.querySelectorAll(":scope > .invoice-line").length < 2) return;
+  e.preventDefault();
+  try {
+    grip.setPointerCapture(e.pointerId);
+  } catch {
+    /* not every browser captures every pointer */
+  }
+  lineDrag = { row, list, grip, id: e.pointerId, y: e.clientY, y0: e.clientY, grab: 0, started: false, scroller: scrollBox(list), start: [...list.children].indexOf(row), frame: 0 };
+  lineDrag.frame = requestAnimationFrame(lineDragTick);
+});
+document.addEventListener("pointermove", (e) => {
+  if (!lineDrag || e.pointerId !== lineDrag.id) return;
+  e.preventDefault();
+  lineDrag.y = e.clientY;
+});
+document.addEventListener("pointerup", endLineDrag);
+document.addEventListener("pointercancel", endLineDrag);
+document.addEventListener("keydown", (e) => {
+  if (!e.target.classList?.contains("line-grip") || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+  e.preventDefault();
+  moveLine(e.target.closest(".invoice-line"), e.key === "ArrowUp" ? -1 : 1, e.target);
+});
 // In the document's sheet (never printed nor sent): what the material cost and the margin on it.
 function materialMarginNote(r) {
   if (!can(fin)) return "";
@@ -2999,7 +3149,7 @@ function financeForm(k, r, initial) {
   formShell(
     schemas[k],
     r ? "finance.update" : k,
-    `<label for="f_site">Lieu d’intervention (si ce n’est pas l’adresse de facturation)</label><input id="f_site" name="site" maxlength="300" placeholder="Ex. Elfenstrasse 3, 3006 Berne"><p class="muted">1. Client et dates · 2. Prestations · 3. Vérification puis émission</p><p>${btn("Créer un client", "finance-client", k)}</p><h4>Prestations</h4><p class="muted">Prix hors taxe. Choisissez le taux applicable à chaque prestation ; 0 % par défaut.</p><datalist id="vatRates"><option value="0"><option value="2.6"><option value="3.8"><option value="8.1"></datalist><div class="markup-default"><label for="f_materialMarkup">Majoration sur le matériel (%)</label><div class="markup-default-row"><input id="f_materialMarkup" name="materialMarkup" type="number" min="0" max="1000" step="0.1" inputmode="decimal" placeholder="Ex. 15">${btn("Appliquer à toutes les lignes", "markup-apply")}</div><p class="muted">${uiIcon("lock")} Pour vous seulement : indiquez le prix d’achat sur une ligne, le prix de vente se calcule tout seul. Ni le prix d’achat ni la majoration n’apparaissent sur le devis envoyé au client.</p></div><div id="lines">${(value.lines || [{}]).map(lineRow).join("")}</div>${btn("Ajouter une ligne", "add-line")}<div id="financeTotals" class="finance-totals" role="status" aria-live="polite"></div><p id="materialMargin" class="material-margin" hidden></p><label>Langue du document<select name="language">${[
+    `<label for="f_site">Lieu d’intervention (si ce n’est pas l’adresse de facturation)</label><input id="f_site" name="site" maxlength="300" placeholder="Ex. Elfenstrasse 3, 3006 Berne"><p class="muted">1. Client et dates · 2. Prestations · 3. Vérification puis émission</p><p>${btn("Créer un client", "finance-client", k)}</p><h4>Prestations</h4><p class="muted">Prix hors taxe. Choisissez le taux applicable à chaque prestation ; 0 % par défaut.</p><datalist id="vatRates"><option value="0"><option value="2.6"><option value="3.8"><option value="8.1"></datalist><div class="markup-default"><label for="f_materialMarkup">Majoration sur le matériel (%)</label><div class="markup-default-row"><input id="f_materialMarkup" name="materialMarkup" type="number" min="0" max="1000" step="0.1" inputmode="decimal" placeholder="Ex. 15">${btn("Appliquer à toutes les lignes", "markup-apply")}</div><p class="muted">${uiIcon("lock")} Pour vous seulement : indiquez le prix d’achat sur une ligne, le prix de vente se calcule tout seul. Ni le prix d’achat ni la majoration n’apparaissent sur le devis envoyé au client.</p></div><p class="muted line-order-hint">${uiIcon("grip")} Pour changer l’ordre des lignes, glissez-les par la poignée ou utilisez les flèches.</p><div id="lines">${(value.lines || [{}]).map(lineRow).join("")}</div><p id="linesLive" class="sr-only" aria-live="polite"></p>${btn("Ajouter une ligne", "add-line")}<div id="financeTotals" class="finance-totals" role="status" aria-live="polite"></div><p id="materialMargin" class="material-margin" hidden></p><label>Langue du document<select name="language">${[
       ["fr", "Français"],
       ["de", "Deutsch"],
       ["it", "Italiano"],
@@ -5184,12 +5334,20 @@ document.addEventListener("click", async (e) => {
         toast(
           "Brouillon téléchargé : ouvrez-le dans votre messagerie pour l’envoyer. Aucun e-mail envoyé par l’application.",
         );
-    } else if (a === "add-line")
+    } else if (a === "add-line") {
       $("lines").insertAdjacentHTML("beforeend", lineRow());
+      financeTotals();
+      $("lines").lastElementChild?.querySelector("[name=lineDescription]")?.focus();
+    } else if (a === "line-up" || a === "line-down") moveLine(b.closest(".invoice-line"), a === "line-up" ? -1 : 1, b);
+    else if (a === "line-add-below") addLineBelow(b.closest(".invoice-line"));
     else if (a === "markup-apply") applyMarkupToLines();
     else if (a === "remove-line") {
-      if (document.querySelectorAll(".invoice-line").length > 1)
-        b.closest(".invoice-line").remove();
+      const row = b.closest(".invoice-line"),
+        next = row.nextElementSibling || row.previousElementSibling;
+      if (document.querySelectorAll(".invoice-line").length > 1) {
+        row.remove();
+        next?.querySelector(".line-grip")?.focus();
+      }
       financeTotals();
     } else if (a === "project-edit") {
       const p = find("projects", id);

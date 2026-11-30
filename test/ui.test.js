@@ -208,6 +208,50 @@ test("company logos resolve generated IDs in navigation and company rows", async
     h.close();
   }
 });
+test("quote lines are put in the chosen order: arrows, keyboard, a line added just below", async () => {
+  const h = await setup();
+  try {
+    const d = h.w.document;
+    const rows = () => [...d.querySelectorAll("#lines > .invoice-line")];
+    const names = () => rows().map((r) => r.querySelector('[name="lineDescription"]').value);
+    const tool = (i, action) => rows()[i].querySelector(`[data-action="${action}"]`);
+    click(h, '[data-page="quotes"]');
+    click(h, '[data-action="new"]');
+    fill(h, "title", "Cuisine");
+    fill(h, "valid", "2099-10-17");
+    // One line: nothing to move.
+    assert.ok(d.getElementById("lines").classList.contains("single-line"));
+    for (const [i, [name, price]] of [["Matériel", "640"], ["Main-d’œuvre", "95"], ["Déplacement", "45"]].entries()) {
+      if (i) click(h, '[data-action="add-line"]');
+      rows()[i].querySelector('[name="lineDescription"]').value = name;
+      rows()[i].querySelector('[name="linePrice"]').value = price;
+    }
+    assert.ok(!d.getElementById("lines").classList.contains("single-line"));
+    assert.deepEqual(rows().map((r) => r.querySelector(".line-no").textContent), ["Ligne 1", "Ligne 2", "Ligne 3"]);
+    assert.ok(tool(0, "line-up").disabled && tool(2, "line-down").disabled && !tool(1, "line-up").disabled);
+    // « Déplacement » up, then « Matériel » down with the keyboard on its handle.
+    tool(2, "line-up").click();
+    assert.deepEqual(names(), ["Matériel", "Déplacement", "Main-d’œuvre"]);
+    rows()[0].querySelector(".line-grip").dispatchEvent(new h.w.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    assert.deepEqual(names(), ["Déplacement", "Matériel", "Main-d’œuvre"]);
+    assert.match(d.getElementById("linesLive").textContent, /position 2 sur 3/);
+    // A line added just below the first one, ready to type.
+    tool(0, "line-add-below").click();
+    assert.equal(d.activeElement, rows()[1].querySelector('[name="lineDescription"]'));
+    rows()[1].querySelector('[name="lineDescription"]').value = "Tableau électrique";
+    rows()[1].querySelector('[name="linePrice"]').value = "1450";
+    // Removing a line renumbers the others.
+    tool(3, "remove-line").click();
+    assert.deepEqual(rows().map((r) => r.querySelector(".line-no").textContent), ["Ligne 1", "Ligne 2", "Ligne 3"]);
+    submit(h);
+    await flush();
+    await flush();
+    const sent = h.requests.filter((r) => r.opts.method === "POST" && r.url.endsWith("/command")).map((r) => JSON.parse(r.opts.body)).at(-1);
+    assert.deepEqual(sent.payload.lines.map((l) => l.description), ["Déplacement", "Tableau électrique", "Matériel"]);
+  } finally {
+    h.close();
+  }
+});
 test("quote UI preview edit issue acceptance conversion and invoice payment work together", async () => {
   const h = await setup();
   const settle = async () => {
