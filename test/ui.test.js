@@ -1773,3 +1773,51 @@ test("automatic refresh keeps the AI assistant page and anything being typed", a
     h.close();
   }
 });
+
+test("a régie's space: its interventions and owners, an intervention asked from a managed building", async () => {
+  const h = await setup("client", false, false, (d) => {
+    d.clients = [
+      { id: "c1", name: "Régie Léman", type: "Régie", company: "home", sites: [{ label: "Les Tilleuls", street: "Avenue des Tilleuls 12", zip: "1004", city: "Lausanne" }] },
+      { id: "c2", name: "PPE Les Cèdres", company: "home", regieId: "c1", street: "Chemin des Cèdres", buildingNumber: "3", zip: "1010", city: "Lausanne" },
+      { id: "c3", name: "Autre client", company: "home", street: "Rue Centrale", buildingNumber: "8", zip: "1005", city: "Lausanne" },
+    ];
+    d.projects = [
+      { id: "p1", kind: "repair", clientId: "c2", company: "home", title: "Dépannage", address: "Chemin des Cèdres 3, 1010 Lausanne", status: "Terminé", team: [], progress: 100, repair: { problem: "Lumière cage d’escalier", unit: "2e", residentName: "M. Favre", signedAt: "2026-11-24T09:00:00Z", signerName: "M. Favre", work: "Minuterie changée", documentId: "" } },
+      { id: "p2", clientId: "c3", company: "home", title: "Chantier d’un autre client", status: "En cours", team: [], progress: 10 },
+    ];
+  });
+  const d = h.w.document;
+  try {
+    assert.match(d.querySelector(".workspace-welcome").textContent, /Espace régie · Régie Léman/);
+    const rows = [...d.querySelectorAll(".rg-list li")].map((li) => li.textContent);
+    assert.equal(rows.length, 1);
+    assert.match(rows[0], /Chemin des Cèdres 3[\s\S]*PPE Les Cèdres[\s\S]*Terminé/);
+    assert.doesNotMatch(d.body.textContent, /Autre client|Chantier d’un autre client/, "nothing of a client it does not manage");
+    assert.match(d.querySelector(".rg-owners").textContent, /PPE Les Cèdres/);
+    // From the owner's line: its building is chosen; « Autre adresse… » is offered.
+    d.querySelector('.rg-owners [data-action="regie-request"][data-id="c2"]').click();
+    const where = d.getElementById("rgAddress");
+    assert.equal(where.value, "Chemin des Cèdres 3, 1010 Lausanne");
+    assert.deepEqual([...where.options].map((o) => o.value).slice(1), ["Avenue des Tilleuls 12, 1004 Lausanne", "Chemin des Cèdres 3, 1010 Lausanne", "__other"]);
+    fill(h, "unit", "1er gauche");
+    fill(h, "residentName", "Mme Keller");
+    fill(h, "problem", "Plus de courant dans la cuisine");
+    d.querySelector('#entityForm [name="urgent"]').checked = true;
+    submit(h);
+    for (let i = 0; i < 20 && d.querySelectorAll(".rg-list li").length < 2; i++) await flush();
+    const sent = h.requests.filter((r) => r.opts.method === "POST" && r.url.endsWith("/command")).map((r) => JSON.parse(r.opts.body));
+    assert.equal(sent.at(-1).action, "repair.request");
+    assert.deepEqual(
+      { address: sent.at(-1).payload.address, urgent: sent.at(-1).payload.urgent, unit: sent.at(-1).payload.unit },
+      { address: "Chemin des Cèdres 3, 1010 Lausanne", urgent: true, unit: "1er gauche" },
+    );
+    const top = d.querySelector(".rg-list li").textContent;
+    assert.match(top, /Urgent[\s\S]*Chemin des Cèdres 3[\s\S]*Demande reçue/);
+    // The finished repair opens on the régie's sheet (not the team's).
+    d.querySelector('[data-action="regie-repair"][data-id="p1"]').click();
+    assert.match(d.querySelector(".rg-sheet").textContent, /Minuterie changée/);
+    assert.equal(d.querySelectorAll(".rg-steps li.done").length, 3, "done but no signed PDF yet");
+  } finally {
+    h.close();
+  }
+});

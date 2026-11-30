@@ -186,10 +186,12 @@ function arrangedSections(layout = activeLayout()) {
 function sectionLabel(s) {
   if (s.renamed || s.custom) return s.label;
   if (s.id === "manage") return profile?.role === "client" ? "Mon espace" : profile?.role === "employee" ? "Outils" : s.label;
+  if (s.id === "work" && profile?.role === "client" && regieAccount()) return "Interventions";
   return s.label;
 }
 function pageLabel(k) {
-  if (k === "advanced" && profile?.role === "client") return "Mon espace client";
+  if (k === "advanced" && profile?.role === "client") return regieAccount() ? "Mon espace régie" : "Mon espace client";
+  if (k === "projects" && profile?.role === "client" && regieAccount()) return "Interventions";
   if (k === "dashboard") return "Accueil";
   return menus[k]?.[0] || k;
 }
@@ -457,9 +459,9 @@ function chooseNavApp(address) {
 let goPending = "";
 // Statuses in colour: done in green, under way in blue, waiting in orange, a problem in red.
 const STATUS_TONE = {
-  ok: ["Payée", "Payé", "Accepté", "Acceptée", "Validée", "Validé", "Approuvée", "Approuvé", "Terminé", "Terminée", "Actif", "Active", "Signé", "Signée", "En service", "Livré", "Livrée", "Encaissé", "Devis créé"],
+  ok: ["Bon signé", "Payée", "Payé", "Accepté", "Acceptée", "Validée", "Validé", "Approuvée", "Approuvé", "Terminé", "Terminée", "Actif", "Active", "Signé", "Signée", "En service", "Livré", "Livrée", "Encaissé", "Devis créé"],
   info: ["Émise", "Émis", "Envoyé", "Envoyée", "En cours", "Planifié", "Planifiée", "Ouvert", "Ouverte", "Confirmé", "Confirmée"],
-  warning: ["À relier", "À accepter", "À payer", "Demandé", "En attente", "Partiellement payée", "Partiel", "À valider", "Proposé", "Proposée", "En pause", "À relancer", "Pas encore client", "À faire signer"],
+  warning: ["Demande reçue", "À relier", "À accepter", "À payer", "Demandé", "En attente", "Partiellement payée", "Partiel", "À valider", "Proposé", "Proposée", "En pause", "À relancer", "Pas encore client", "À faire signer"],
   danger: ["En retard", "Refusé", "Refusée", "Annulé", "Annulée", "Rejeté", "Rejetée", "Hors service", "Expiré", "Expirée", "Bloqué", "Bloquée", "Échec"],
 };
 const statusTone = (s) => Object.keys(STATUS_TONE).find((k) => STATUS_TONE[k].includes(String(s ?? "").trim())) || "neutral";
@@ -1200,13 +1202,152 @@ function clientDocRows(kinds, limit) {
     .sort((a, b) => String(b.r.date || "").localeCompare(String(a.r.date || "")));
   return rows
     .slice(0, limit ?? rows.length)
-    .map(({ k, r }) => `<li><button type="button" class="cs-doc" data-action="${k === "quotes" ? "quote" : "invoice"}" data-id="${esc(r.id)}"><span class="cs-doc-icon">${navigationIcon(k)}</span><span class="cs-doc-main"><b>${esc(r.title || r.id)}</b><small>${k === "quotes" ? "Devis" : "Facture"} ${esc(r.id)} · ${esc(date(r.date))}</small></span><span class="cs-doc-side"><b>${money(r.amount)}</b>${badge(clientDocStatus(k, r))}</span></button></li>`)
+    .map(({ k, r }) => `<li><button type="button" class="cs-doc" data-action="${k === "quotes" ? "quote" : "invoice"}" data-id="${esc(r.id)}"><span class="cs-doc-icon">${navigationIcon(k)}</span><span class="cs-doc-main"><b>${esc(r.title || r.id)}</b><small>${esc([k === "quotes" ? "Devis " + r.id : "Facture " + r.id, date(r.date), regieOwner(r)].filter(Boolean).join(" · "))}</small></span><span class="cs-doc-side"><b>${money(r.amount)}</b>${badge(clientDocStatus(k, r))}</span></button></li>`)
     .join("");
 }
 function clientHelpCard() {
-  return `<section class="card cs-help"><div><h2 class="home-title">Besoin de nous ?</h2><p class="muted">Une panne, un nouveau projet, une question : demandez une intervention ou un rendez-vous, nous vous répondons rapidement.</p></div><div class="cs-help-actions"><button type="button" class="btn primary" data-p2-action="intervention-request">${uiIcon("repair")}<span>Demander une intervention</span></button><button type="button" class="btn secondary" data-p2-action="appointment-new">${uiIcon("calendar")}<span>Demander un rendez-vous</span></button></div></section>`;
+  return `<section class="card cs-help"><div><h2 class="home-title">Besoin de nous ?</h2><p class="muted">Une panne, un nouveau projet, une question : demandez une intervention ou un rendez-vous, nous vous répondons rapidement.</p></div><div class="cs-help-actions"><button type="button" class="btn primary" ${regieAccount() ? 'data-action="regie-request"' : 'data-p2-action="intervention-request"'}>${uiIcon("repair")}<span>Demander une intervention</span></button><button type="button" class="btn secondary" data-p2-action="appointment-new">${uiIcon("calendar")}<span>Demander un rendez-vous</span></button></div></section>`;
+}
+// The space of a régie: interventions in the buildings it manages, asked for here and followed
+// until the signed report; the quotes and invoices of the owners it manages, with their names.
+const ownClient = () => (profile?.role === "client" && profile.client_id ? find("clients", profile.client_id) : null);
+const regieAccount = () => isRegie(ownClient());
+const dayOf = (v) => (v ? new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich" }).format(new Date(v)) : "");
+function regieRepairs() {
+  const key = (p) => String(p.request?.at || p.createdAt || p.start || "");
+  return visible("projects")
+    .filter((p) => p.kind === "repair")
+    .sort((a, b) => key(b).localeCompare(key(a)));
+}
+function regieRepairStatus(p) {
+  if (p.status === "Terminé") return p.repair?.documentId ? "Bon signé" : "Terminé";
+  if (p.status === "Planifié" && p.request && !(p.team || []).length) return "Demande reçue";
+  return p.status || "Planifié";
+}
+const regieOpen = (p) => !["Terminé", "Annulé"].includes(p.status);
+// Whose building: shown when the régie sees more than its own file.
+function regieOwner(p) {
+  return visible("clients").length > 1 && !same(p.clientId, profile.client_id) ? name("clients", p.clientId) : "";
+}
+function regieRepairRows(list) {
+  return `<ul class="cs-docs rg-list">${list
+    .map((p) => {
+      const r = p.repair || {};
+      const when = p.status === "Terminé" && r.signedAt ? "Fait le " + date(dayOf(r.signedAt)) : p.request?.at ? "Demandé le " + date(dayOf(p.request.at)) : p.start ? date(p.start) : "";
+      const sub = [regieOwner(p), r.unit, r.residentName].filter(Boolean).join(" · ");
+      const problem = String(r.problem || p.description || "").replace(/\s+/g, " ").slice(0, 90);
+      return `<li><button type="button" class="cs-doc" data-action="regie-repair" data-id="${esc(p.id)}"><span class="cs-doc-icon">${uiIcon("repair")}</span><span class="cs-doc-main"><b>${p.request?.urgent && regieOpen(p) ? '<span class="status danger">Urgent</span> ' : ""}${esc(p.address || p.title || p.id)}</b><small>${esc([sub, problem].filter(Boolean).join(" — "))}</small></span><span class="cs-doc-side">${badge(regieRepairStatus(p))}<small class="muted">${esc(when)}</small></span></button></li>`;
+    })
+    .join("")}</ul>`;
+}
+// The buildings a régie manages: its own intervention addresses, and its owners' (their sites,
+// else their address).
+function regieBuildings() {
+  const C = window.SGOContacts;
+  const own = ownClient();
+  const out = [];
+  for (const c of [own, ...visible("clients").filter((c) => !same(c.id, own?.id))].filter(Boolean)) {
+    const places = C ? C.sites(c).map((s) => [C.siteText(s), s.label]) : [];
+    if (!places.length && c !== own && C?.billingText(c)) places.push([C.billingText(c), ""]);
+    for (const [text, label] of places) if (text) out.push({ text, label, clientId: c.id, owner: c === own ? "" : c.name });
+  }
+  const seen = new Set();
+  return out.filter((b) => !seen.has(b.text.toLowerCase()) && seen.add(b.text.toLowerCase()));
+}
+function regieHome() {
+  const own = ownClient();
+  const first = esc(String(profile.name || "").split(" ")[0]);
+  const repairs = regieRepairs();
+  const open = repairs.filter(regieOpen);
+  const shown = [...open, ...repairs.filter((p) => !regieOpen(p)).slice(0, 3)];
+  const owners = visible("clients").filter((c) => !same(c.id, own?.id));
+  const works = visible("projects").filter((p) => p.kind !== "repair" && p.status !== "Terminé");
+  const docs = clientDocRows(["quotes", "invoices"], 5);
+  const counts = (c) => repairs.filter((p) => same(p.clientId, c.id) && regieOpen(p)).length;
+  return (
+    `<section class="workspace-welcome"><div><p class="eyebrow">Espace régie${own ? " · " + esc(own.name) : ""}</p><h1>Bonjour, ${first}.</h1></div></section>` +
+    `<section class="card rg-ask"><div><h2 class="home-title">Une panne dans un immeuble ?</h2><p class="muted">Indiquez l’adresse, l’appartement et le problème : nous planifions l’intervention et vous recevez le bon signé à la fin.</p></div><button type="button" class="btn primary rg-ask-btn" data-action="regie-request">${uiIcon("repair")}<span>Demander une intervention</span></button></section>` +
+    `<div class="cs-top">${clientContactCard()}${clientTodoHtml()}</div>` +
+    `<section class="cs-section"><div class="cs-section-head"><h2 class="home-title">Interventions${open.length ? ` <span class="rg-count">${open.length} en cours</span>` : ""}</h2>${repairs.length > shown.length ? '<button type="button" class="btn ghost" data-shortcut="projects">Tout voir</button>' : ""}</div>${
+      shown.length ? `<article class="card cs-docs-card">${regieRepairRows(shown)}</article>` : '<article class="card empty">Aucune intervention pour l’instant. Le bouton « Demander une intervention » nous envoie votre première demande.</article>'
+    }</section>` +
+    (owners.length
+      ? `<section class="cs-section"><div class="cs-section-head"><h2 class="home-title">Propriétaires et immeubles gérés</h2></div><article class="card cs-docs-card"><ul class="cs-docs rg-owners">${owners
+          .map((c) => {
+            const C = window.SGOContacts;
+            const place = C ? C.workAddress(c) : "";
+            const n = counts(c);
+            return `<li><div class="rg-owner"><span class="cs-doc-icon">${uiIcon("building")}</span><span class="cs-doc-main"><b>${esc(c.name)}</b><small>${esc(place || "Adresse non indiquée")}${n ? ` · ${n} intervention${n > 1 ? "s" : ""} en cours` : ""}</small></span><button type="button" class="btn secondary" data-action="regie-request" data-id="${esc(c.id)}">Demander</button></div></li>`;
+          })
+          .join("")}</ul></article></section>`
+      : "") +
+    (works.length ? `<section class="cs-section"><div class="cs-section-head"><h2 class="home-title">Chantiers</h2></div>${clientProjectCards(works.slice(0, 4))}</section>` : "") +
+    (docs ? `<section class="cs-section"><div class="cs-section-head"><h2 class="home-title">Devis et factures</h2><button type="button" class="btn ghost" data-shortcut="invoices">Tout voir</button></div><article class="card cs-docs-card"><ul class="cs-docs">${docs}</ul></article></section>` : "") +
+    '<div id="homeMore" class="home-more"></div>'
+  );
+}
+// Ask for an intervention: where (a managed building, or another address), the flat, the tenant
+// to call, the problem. clientId: start from that owner's building.
+function regieRequestForm(clientId = "") {
+  const places = regieBuildings();
+  const pick = clientId ? places.find((b) => same(b.clientId, clientId)) : null;
+  const options =
+    `<option value="">Choisir l’immeuble…</option>` +
+    places.map((b) => `<option value="${esc(b.text)}"${pick === b ? " selected" : ""}>${esc([b.text, b.owner || b.label].filter(Boolean).join(" — "))}</option>`).join("") +
+    `<option value="__other">Autre adresse…</option>`;
+  modal(
+    "Demander une intervention",
+    `<form id="entityForm" method="post" data-kind="repair.request" class="rg-form">
+      ${places.length ? `<label>Immeuble<select name="address" id="rgAddress" required>${options}</select></label>` : '<input type="hidden" name="address" value="__other">'}
+      <label id="rgOtherBox"${places.length ? " hidden" : ""}>Adresse de l’intervention<input name="addressOther" id="rgOther" autocomplete="street-address" placeholder="Rue, numéro, NPA localité"${places.length ? "" : " required"}></label>
+      <div class="grid g2"><label>Appartement / étage<input name="unit" placeholder="Ex. 3e gauche, app. 12"></label><label>Votre référence<input name="requesterReference" placeholder="N° de bon, de dossier…"></label></div>
+      <div class="grid g2"><label>Locataire / résident<input name="residentName" autocomplete="off"></label><label>Son téléphone<input name="residentPhone" type="tel" autocomplete="off"></label></div>
+      <label>Problème<textarea name="problem" rows="4" required placeholder="Ex. plus de courant dans la cuisine, disjoncteur qui saute"></textarea></label>
+      <label>Accès<input name="access" placeholder="Code, clé chez le concierge, présence du locataire…"></label>
+      <label class="check rg-urgent"><input type="checkbox" name="urgent" value="1"> <span><b>Urgent</b> — danger, plus de courant, fuite…</span></label>
+      <p id="formError" role="alert" class="error"></p>
+      <div class="form-actions"><button type="button" class="btn secondary" data-action="close-modal">Annuler</button><button type="submit" class="btn primary">Envoyer la demande</button></div>
+    </form>`,
+  );
+}
+// One intervention, as the régie sees it: where, what, its progress and the signed report.
+function regieRepairModal(id) {
+  const p = find("projects", id);
+  if (!p) return;
+  const r = p.repair || {};
+  const doc = r.documentId ? find("documents", r.documentId) : null;
+  const row = (label, value) => (value ? `<div class="pj-info"><span class="pj-label">${esc(label)}</span><b>${esc(value)}</b></div>` : "");
+  const team = (p.team || []).map((e) => find("employees", e)?.name).filter(Boolean);
+  const steps = [
+    ["Demande reçue", true],
+    ["Planifiée", (p.team || []).length > 0 || p.status !== "Planifié" || !p.request],
+    ["Intervention faite", p.status === "Terminé" || !!r.signedAt],
+    ["Bon signé", !!r.documentId],
+  ];
+  modal(
+    p.address || p.title || "Intervention",
+    `<div class="rg-sheet">
+      <p class="rg-sheet-status">${badge(regieRepairStatus(p))}${p.request?.urgent && regieOpen(p) ? ' <span class="status danger">Urgent</span>' : ""}</p>
+      <ol class="rg-steps">${steps.map(([t, done]) => `<li class="${done ? "done" : ""}"><span aria-hidden="true"></span>${esc(t)}</li>`).join("")}</ol>
+      <div class="pj-infos">
+        ${row("Propriétaire", regieOwner(p))}
+        ${row("Appartement / étage", r.unit)}
+        ${row("Locataire / résident", [r.residentName, r.residentPhone].filter(Boolean).join(" · "))}
+        ${row("Problème signalé", r.problem || p.description)}
+        ${row("Votre référence", r.requesterReference)}
+        ${row("Demandé par", p.request ? [p.request.name, "le " + date(dayOf(p.request.at))].filter(Boolean).join(", ") : r.requesterContact)}
+        ${row("Accès", p.request?.access)}
+        ${row("Date prévue", (p.team || []).length && p.start && p.status !== "Terminé" ? date(p.start) : "")}
+        ${row("Technicien", team.join(", "))}
+        ${row("Travail effectué", r.signedAt ? r.work : "")}
+        ${row("Signé par", r.signedAt ? [r.signerName, "le " + date(dayOf(r.signedAt))].filter(Boolean).join(", ") : "")}
+      </div>
+      <div class="form-actions">${doc ? `<button type="button" class="btn primary" data-action="download" data-id="${esc(doc.id)}">${uiIcon("download")}<span>Bon signé (PDF)</span></button>` : ""}<button type="button" class="btn secondary" data-action="close-modal">Fermer</button></div>
+    </div>`,
+  );
 }
 function clientHome() {
+  if (regieAccount()) return regieHome();
   const first = esc(String(profile.name || "").split(" ")[0]);
   const projects = visible("projects");
   const running = projects.filter((p) => p.status !== "Terminé");
@@ -1229,6 +1370,16 @@ function clientFinanceView(k) {
   );
 }
 function clientProjectsView() {
+  if (regieAccount()) {
+    const repairs = regieRepairs();
+    const works = visible("projects").filter((p) => p.kind !== "repair");
+    return (
+      heading("Interventions et chantiers") +
+      `<p><button type="button" class="btn primary" data-action="regie-request">${uiIcon("repair")}<span>Demander une intervention</span></button></p>` +
+      (repairs.length ? `<article class="card cs-docs-card">${regieRepairRows(repairs)}</article>` : '<article class="card empty">Aucune intervention pour l’instant.</article>') +
+      (works.length ? `<section class="cs-section"><h2 class="home-title">Chantiers</h2>${clientProjectCards(works)}</section>` : "")
+    );
+  }
   const list = visible("projects");
   return heading("Mes chantiers") + (list.length ? clientProjectCards(list) : '<article class="card empty">Aucun chantier pour l’instant.</article>');
 }
@@ -1249,7 +1400,8 @@ function quickActions() {
   const quick = [];
   const action = (icon, label, attrs) => quick.push({ icon, label, attrs });
   if (role === "client") {
-    if (has("projects")) action("projects", "Mes chantiers", 'data-shortcut="projects"');
+    if (regieAccount()) action("repair", "Demander une intervention", 'data-action="regie-request"');
+    if (has("projects")) action("projects", regieAccount() ? "Interventions" : "Mes chantiers", 'data-shortcut="projects"');
     if (has("invoices")) action("invoices", "Mes factures", 'data-shortcut="invoices"');
     if (has("quotes")) action("quotes", "Mes devis", 'data-shortcut="quotes"');
     if (has("messages")) action("messages", "Écrire un message", 'data-shortcut="messages"');
@@ -1303,6 +1455,12 @@ function dashboard() {
 
   // What is waiting, from the data the person may see.
   const todo = [];
+  // Interventions asked by régies (or clients) from their space, not planned yet.
+  if (has("projects") && can(ops)) {
+    const asked = visible("projects").filter((p) => p.request && p.status === "Planifié" && !(p.team || []).length);
+    if (asked.length)
+      todo.push({ tone: asked.some((p) => p.request.urgent) ? "danger" : "warn", icon: "repair", page: "projects", text: `${asked.length} demande${asked.length > 1 ? "s" : ""} d’intervention à planifier${asked.some((p) => p.request.urgent) ? " (urgent)" : ""}`, detail: asked.slice(0, 2).map((p) => `${p.request.clientName || ""} · ${p.address}`).join(" — ") });
+  }
   const open = (inv) => (Number(inv.amount) || 0) - (Number(inv.paid) || 0) > 0.004 && !["Payée", "Annulée", "Brouillon"].includes(inv.status);
   if (has("invoices")) {
     const late = visible("invoices").filter((i) => open(i) && i.due && i.due < todayIso);
@@ -2700,6 +2858,9 @@ function genericPage(k) {
         (k === "clients" && can([...ops, ...fin])
         ? `<button type="button" class="btn secondary" data-review-action="settings">Avis Google</button> `
         : "") +
+        (k === "clients" && can(createRoles.clients)
+        ? `<button type="button" class="btn secondary" data-action="regie-new">${uiIcon("building")} Nouvelle régie</button> `
+        : "") +
         (k === "projects" && can(ops) && window.SGORepair
         ? `<button type="button" class="btn secondary" data-repair-action="new">${uiIcon("repair")} Dépannage</button> `
         : "") +
@@ -3520,10 +3681,14 @@ function newForm(k) {
           : "",
     k === "clients" ? "Nouveau client" : menus[k][0],
   );
-  if (k === "clients") arrangeClientForm({});
+  if (k === "clients") {
+    arrangeClientForm({});
+    clientTypeFields({});
+  }
   if (k === "projects") fillWorkAddress($("f_address"), find("clients", $("f_clientId")?.value), true);
   if (company && $("f_company")) $("f_company").value = company;
   showSecurityReportChoice();
+  if ($("regieBox")) fillRegies({});
 }
 // For an electrical job: will a safety report (OIBT) be needed? A small intervention does not need
 // one, and then nothing reminds of it. Shown only when the chosen company does electricity.
@@ -3549,8 +3714,21 @@ function clientLastWork(r) {
     .at(-1);
   return last ? date(last) : "—";
 }
+// Régies (property managers): a client of type « Régie »; other clients may be managed by one.
+const isRegie = (c) => /^r[ée]gie/i.test(String(c?.type || "").trim());
+const CLIENT_TYPES = [
+  ["", "Particulier"],
+  ["Entreprise", "Entreprise"],
+  ["Régie", "Régie immobilière"],
+  ["Propriétaire / PPE", "Propriétaire / PPE"],
+];
 function clientCell(r, f) {
-  if (f === "name") return `<button type="button" class="link-btn client-name" data-action="client-card" data-id="${esc(r.id)}">${esc(r.name)}</button>${r.status === "Prospect" ? " " + badge("Pas encore client") : ""}`;
+  if (f === "name") {
+    const regie = r.regieId ? find("clients", r.regieId) : null;
+    return `<button type="button" class="link-btn client-name" data-action="client-card" data-id="${esc(r.id)}">${esc(r.name)}</button>${isRegie(r) ? ' <span class="status info">Régie</span>' : ""}${r.status === "Prospect" ? " " + badge("Pas encore client") : ""}${
+      regie ? `<small class="client-regie">Géré par ${esc(regie.name)}</small>` : ""
+    }`;
+  }
   const C = window.SGOContacts;
   const list = C ? (f === "email" ? C.emails(r).map((e) => e.address) : C.phones(r).map((p) => p.number)) : [r[f]].filter(Boolean);
   if (!list.length) return "—";
@@ -3568,6 +3746,43 @@ function contactsEditor(c) {
   return `<fieldset class="contact-list" data-contact-kind="emails"><legend>E-mails</legend><p class="muted">Le principal reçoit les factures, les devis et les e-mails automatiques ; les autres sont reconnus quand ils vous écrivent.</p><div class="contact-rows">${(emails.length ? emails : [{}]).map((e, i) => contactRow("emails", e, i)).join("")}</div><button type="button" class="btn secondary" data-action="contact-add" data-id="emails">+ Ajouter un e-mail</button></fieldset><fieldset class="contact-list" data-contact-kind="phones"><legend>Téléphones</legend><p class="muted">Tous les numéros sont reconnus pour les appels, les SMS et WhatsApp.</p><div class="contact-rows">${phones.map((p, i) => contactRow("phones", p, i)).join("")}</div><button type="button" class="btn secondary" data-action="contact-add" data-id="phones">+ Ajouter un numéro</button></fieldset>`;
 }
 // The client form: e-mails and numbers, then the billing address (grouped), then the work sites.
+// « Type de client » as a choice, and « Géré par la régie » for the clients a régie manages.
+function clientTypeFields(client = {}) {
+  const input = $("f_type");
+  if (!input) return;
+  const current = String(client.type || "").trim();
+  const value = isRegie({ type: current }) ? "Régie" : current;
+  const known = CLIENT_TYPES.some(([v]) => v === value);
+  const select = document.createElement("select");
+  select.id = "f_type";
+  select.name = "type";
+  select.innerHTML = CLIENT_TYPES.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("") + (known || !value ? "" : `<option value="${esc(value)}">${esc(value)}</option>`);
+  select.value = value;
+  const label = input.labels?.[0];
+  if (label) label.textContent = "Type de client";
+  input.replaceWith(select);
+  if (!$("regieBox"))
+    select.insertAdjacentHTML(
+      "afterend",
+      '<div id="regieBox" class="regie-box"><label for="f_regieId">Géré par la régie</label><select id="f_regieId" name="regieId"></select><p class="muted">La régie verra les chantiers, devis et factures de ce client dans son espace.</p></div>',
+    );
+  fillRegies(client);
+}
+function fillRegies(client = {}) {
+  const box = $("regieBox");
+  if (!box) return;
+  const co = $("f_company")?.value || client.company || "";
+  const regies = visible("clients")
+    .filter((c) => !c.deletedAt && isRegie(c) && !same(c.id, client.id) && (!co || !c.company || c.company === co))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), "fr"));
+  const select = $("f_regieId");
+  const chosen = select.value || client.regieId || "";
+  select.innerHTML = '<option value="">— Aucune —</option>' + regies.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+  select.value = regies.some((c) => same(c.id, chosen)) ? String(chosen) : "";
+  const regieType = isRegie({ type: $("f_type")?.value });
+  box.hidden = regieType || !regies.length;
+  select.disabled = regieType;
+}
 function arrangeClientForm(client) {
   placeContacts();
   const street = $("f_street");
@@ -3664,7 +3879,60 @@ function clientCard(id) {
             .map((x) => `<li class="go-line"><span>${x.label ? `<b>${esc(x.label)}</b> · ` : ""}${esc(C.siteText(x))}</span> ${goButton(C.siteText(x))}</li>`)
             .join("")}</ul>`
         : '<p class="muted">Identique à l’adresse de facturation.</p>'
-    }</section>${c.notes ? `<section><h4>Remarques</h4><p class="preserve-lines">${esc(c.notes)}</p></section>` : ""}<section><h4>Suivi</h4><p>${projects.length} chantier${projects.length > 1 ? "s" : ""} · ${open.length} facture${open.length > 1 ? "s" : ""} ouverte${open.length > 1 ? "s" : ""}${open.length ? " (" + money(open.reduce((t, i) => t + (Number(i.amount) || 0) - (Number(i.paid) || 0), 0)) + ")" : ""}</p></section>${isGroupAdmin() ? `<section id="clientAccess" class="client-access" data-client="${esc(id)}"><h4>Accès à l’espace client</h4><p class="muted">Chargement…</p></section>` : ""}${can(createRoles.clients) ? `<div class="form-actions">${btn("Modifier la fiche", "client-edit", id, "primary")}</div>` : ""}</div>`,
+    }</section>${regieSection(c)}${c.notes ? `<section><h4>Remarques</h4><p class="preserve-lines">${esc(c.notes)}</p></section>` : ""}<section><h4>Suivi</h4><p>${projects.length} chantier${projects.length > 1 ? "s" : ""} · ${open.length} facture${open.length > 1 ? "s" : ""} ouverte${open.length > 1 ? "s" : ""}${open.length ? " (" + money(open.reduce((t, i) => t + (Number(i.amount) || 0) - (Number(i.paid) || 0), 0)) + ")" : ""}</p></section>${isGroupAdmin() ? `<section id="clientAccess" class="client-access" data-client="${esc(id)}"><h4>Accès à l’espace client</h4><p class="muted">Chargement…</p></section>` : ""}${can(createRoles.clients) ? `<div class="form-actions">${btn("Modifier la fiche", "client-edit", id, "primary")}</div>` : ""}</div>`,
+  );
+}
+// On a régie's card: the clients it manages (added or removed here); on a managed client's card: its régie.
+function regieSection(c) {
+  if (!isRegie(c)) {
+    const regie = c.regieId ? find("clients", c.regieId) : null;
+    return regie ? `<section><h4>Régie</h4><p>Géré par <button type="button" class="link-btn" data-action="client-card" data-id="${esc(regie.id)}">${esc(regie.name)}</button> : la régie voit ses chantiers, devis et factures.</p></section>` : "";
+  }
+  const managed = visible("clients")
+    .filter((x) => !x.deletedAt && same(x.regieId, c.id))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), "fr"));
+  const canEdit = can(createRoles.clients);
+  const ids = new Set([String(c.id), ...managed.map((x) => String(x.id))]);
+  const jobs = visible("projects").filter((p) => ids.has(String(p.clientId)));
+  const waiting = jobs.filter((p) => p.request && p.status === "Planifié" && !(p.team || []).length);
+  return `<section class="regie-card"><h4>Clients et immeubles gérés <span class="muted">(${managed.length})</span></h4>${
+    managed.length
+      ? `<ul class="client-contacts regie-list">${managed
+          .map(
+            (x) =>
+              `<li><span><button type="button" class="link-btn" data-action="client-card" data-id="${esc(x.id)}">${esc(x.name)}</button>${x.city ? ` <span class="muted">· ${esc(x.city)}</span>` : ""}</span>${
+                canEdit ? `<button type="button" class="btn ghost" data-action="regie-remove" data-id="${esc(c.id)}:${esc(x.id)}" aria-label="Retirer ${esc(x.name)} de la régie">Retirer</button>` : ""
+              }</li>`,
+          )
+          .join("")}</ul>`
+      : '<p class="muted">Aucun client rattaché. Ajoutez les propriétaires, PPE ou immeubles que cette régie gère : elle suivra leurs chantiers, devis et factures dans son espace.</p>'
+  }${canEdit ? `<p>${btn("Ajouter des clients gérés", "regie-pick", c.id)}</p>` : ""}<p class="muted">${jobs.length} intervention${jobs.length > 1 ? "s" : ""} pour cette régie et ses clients${
+    waiting.length ? ` · <b>${waiting.length} demande${waiting.length > 1 ? "s" : ""} à planifier</b>` : ""
+  }. Les immeubles se notent dans « Adresses d’intervention » (« Modifier la fiche ») : ils sont proposés à la régie et pour les dépannages.</p></section>`;
+}
+// Which clients a régie manages: tick them (the company's clients that are not régies).
+function regiePicker(regieId) {
+  const regie = find("clients", regieId);
+  if (!regie) return;
+  const list = visible("clients")
+    .filter((x) => !x.deletedAt && !isRegie(x) && !same(x.regieId, regieId) && (!regie.company || !x.company || x.company === regie.company))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), "fr"));
+  modal(
+    "Clients gérés · " + regie.name,
+    `<div class="link-picker regie-picker">${
+      list.length
+        ? `<input type="search" id="regiePickSearch" placeholder="Rechercher un client" aria-label="Rechercher un client"><ul class="client-access-list" id="regiePickList">${list
+            .map(
+              (x) =>
+                `<li data-search="${esc([x.name, x.city, x.street].filter(Boolean).join(" ").toLowerCase())}"><label class="regie-pick"><input type="checkbox" value="${esc(x.id)}"><span><b>${esc(x.name)}</b><small>${esc(
+                  [x.city, x.regieId ? "actuellement : " + (name("clients", x.regieId) || "autre régie") : ""].filter(Boolean).join(" · "),
+                )}</small></span></label></li>`,
+            )
+            .join("")}</ul>`
+        : '<p class="muted">Tous les clients de cette entreprise sont déjà rattachés à cette régie (ou sont eux-mêmes des régies).</p>'
+    }<p id="formError" role="alert" class="error"></p><div class="form-actions">${btn("Retour", "client-card", regieId)}${
+      list.length ? `<button type="button" class="btn primary" data-action="regie-add" data-id="${esc(regieId)}">Ajouter les clients cochés</button>` : ""
+    }</div></div>`,
   );
 }
 const isGroupAdmin = () => profile?.role === "admin" && profile?.company === "group";
@@ -3685,7 +3953,8 @@ async function loadClientAccess(clientId) {
     const mine = userAccounts.filter((u) => same(u.client_id, clientId));
     const seen = (u) => (u.disabled ? "compte désactivé" : u.last_login_at ? "dernière connexion le " + new Date(u.last_login_at).toLocaleDateString("fr-CH", { timeZone: "Europe/Zurich" }) : "jamais connecté");
     if (!host()) return;
-    host().innerHTML = `<h4>Accès à l’espace client</h4>${
+    const regie = isRegie(find("clients", clientId));
+    host().innerHTML = `<h4>${regie ? "Gérants : accès à l’espace régie" : "Accès à l’espace client"}</h4>${
       mine.length
         ? `<ul class="client-access-list">${mine.map((u) => `<li><span class="ca-main"><b>${esc(u.name)}</b><small>${esc(u.email)} · ${esc(seen(u))}</small></span>${btn("Modifier", "edit-user", u.id)}</li>`).join("")}</ul>`
         : '<p class="muted">Personne n’a encore accès à l’espace client de ce client.</p>'
@@ -3737,7 +4006,8 @@ function clientEdit(id) {
   );
   arrangeClientForm(client);
   for (const [key] of fields)
-    $("f_" + key).value = client[key] ?? (key === "country" ? "CH" : "");
+    if (key !== "type") $("f_" + key).value = client[key] ?? (key === "country" ? "CH" : "");
+  clientTypeFields(client);
   prospectFields();
 }
 // A prospect may have no e-mail address nor locality yet.
@@ -3954,6 +4224,7 @@ function projectModal(id) {
   const p = find("projects", id);
   if (!p) return;
   // A repair opens on its report (« bon de dépannage »).
+  if (p.kind === "repair" && profile.role === "client") return regieRepairModal(id);
   if (p.kind === "repair" && window.SGOProSuite?.openProject) return window.SGOProSuite.openProject(id, "repair").catch((e) => notice(e.message));
   const C = window.SGOContacts;
   const client = p.clientId ? find("clients", p.clientId) : null;
@@ -5259,6 +5530,28 @@ document.addEventListener("click", async (e) => {
     } else if (a === "client-card") {
       clientCard(id);
       loadClientAccess(id);
+    } else if (a === "regie-new") {
+      newForm("clients");
+      $("modalTitle").textContent = "Nouvelle régie";
+      if ($("f_type")) $("f_type").value = "Régie";
+      fillRegies({});
+    } else if (a === "regie-request") regieRequestForm(id || "");
+    else if (a === "regie-repair") regieRepairModal(id);
+    else if (a === "regie-pick") regiePicker(id);
+    else if (a === "regie-add") {
+      const picked = [...document.querySelectorAll("#regiePickList input:checked")].map((x) => x.value);
+      if (!picked.length) return ($("formError").textContent = "Cochez au moins un client.");
+      await command("regie.clients", { regieId: id, add: picked });
+      toast(picked.length > 1 ? `${picked.length} clients rattachés à la régie.` : "Client rattaché à la régie.");
+      clientCard(id);
+      loadClientAccess(id);
+    } else if (a === "regie-remove") {
+      const [regieId, clientId] = String(id).split(":");
+      if (!confirm(`Retirer « ${name("clients", clientId)} » de la régie ? Elle ne verra plus ses chantiers, devis et factures.`)) return;
+      await command("regie.clients", { regieId, remove: [clientId] });
+      toast("Client retiré de la régie.");
+      clientCard(regieId);
+      loadClientAccess(regieId);
     } else if (a === "client-account-new") {
       const c = find("clients", id);
       userForm("clients:" + id);
@@ -5740,6 +6033,18 @@ document.addEventListener("submit", async (e) => {
       }
       return result;
     }
+    if (k === "repair.request") {
+      if (p.address === "__other") p.address = String(p.addressOther || "").trim();
+      delete p.addressOther;
+      if (!p.address) throw new Error("Choisissez l’immeuble ou indiquez l’adresse de l’intervention.");
+      p.urgent = !!data.get("urgent");
+      const out = await mutate("repair.request", p, null, undefined, f);
+      if (out && !out.queued) {
+        toast(p.urgent ? "Demande urgente envoyée : nous vous rappelons au plus vite." : "Demande envoyée : nous vous confirmons la date de l’intervention.");
+        render();
+      }
+      return out;
+    }
     if (k === "employee.update") {
       const photo = await employeePhoto(data.get("photoFile"));
       delete p.photoFile;
@@ -5941,6 +6246,10 @@ function filterChatConversations(value) {
 }
 document.addEventListener("input", (e) => {
   if (e.target.id === "accountSearch") applyAccountFilter();
+  if (e.target.id === "regiePickSearch") {
+    const q = e.target.value.trim().toLowerCase();
+    for (const li of document.querySelectorAll("#regiePickList li")) li.hidden = !!q && !li.dataset.search.includes(q);
+  }
   // Typed by the person: no longer replaced when the client changes.
   if (["f_address", "f_site"].includes(e.target.id)) delete e.target.dataset.auto;
   if (["lineCost", "lineMarkup", "linePrice"].includes(e.target.name) && e.target.closest(".invoice-line"))
@@ -5958,6 +6267,13 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", async (e) => {
   if (e.target.id === "f_company" && $("srChoice")) showSecurityReportChoice();
+  if (e.target.id === "rgAddress") {
+    const other = e.target.value === "__other";
+    $("rgOtherBox").hidden = !other;
+    $("rgOther").required = other;
+    if (other) $("rgOther").focus();
+  }
+  if (["f_type", "f_company"].includes(e.target.id) && $("regieBox")) fillRegies({ id: $("entityForm")?.elements?.id?.value });
   if (e.target.id === "f_files") previewChosenFiles(e.target);
   if (["vatMode", "vatRate"].includes(e.target.name) && $("expenseVatPreview")) expensePreview();
   if (e.target.id === "chatFile") {

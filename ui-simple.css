@@ -1072,3 +1072,43 @@ label.qq-mode { position: relative; }
 
 /* Progress bars of the « Centre de gestion » projects: their width comes from data-pct (--p). */
 .pro-project-progress i { width:var(--p, 0); }
+/* Régies: the team's screens (managed clients) and the régie's own space. */
+.client-regie { display: block; color: var(--muted); }
+.regie-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 6px 0; border-top: 1px solid var(--border); }
+.regie-list li:first-child { border-top: 0; }
+.regie-list .btn { margin: 0; min-height: 36px; }
+.regie-picker input[type="search"] { width: 100%; margin-bottom: 8px; }
+.regie-picker .client-access-list { max-height: min(55vh, 460px); overflow: auto; }
+.regie-pick { display: flex; align-items: flex-start; gap: 10px; width: 100%; cursor: pointer; }
+.regie-pick input { flex: none; width: 20px; height: 20px; margin-top: 2px; }
+.regie-pick span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.regie-pick small { color: var(--muted); }
+.regie-box { display: grid; gap: 6px; }
+.regie-box[hidden], .rg-form [hidden], .regie-picker li[hidden] { display: none !important; }
+.regie-box p { margin: 0; }
+.rg-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 18px; border-left: 4px solid var(--action); }
+.rg-ask .home-title { margin-bottom: 4px; }
+.rg-ask p { margin: 0; max-width: 60ch; }
+.rg-ask-btn { min-height: 52px; padding-inline: 22px; font-size: 1.05rem; margin: 0; }
+.rg-count { margin-left: 6px; font-size: .85rem; font-weight: 600; color: var(--muted); }
+.rg-list .cs-doc-side small { white-space: nowrap; }
+.rg-list .cs-doc-main b .status { margin-right: 4px; vertical-align: 1px; }
+.rg-owner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 16px; }
+.rg-owner .btn { margin: 0; min-height: 40px; }
+.rg-form textarea { width: 100%; }
+.rg-urgent { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
+.rg-urgent input { flex: none; width: 20px; height: 20px; margin-top: 2px; }
+.rg-sheet { display: grid; gap: 14px; }
+.rg-sheet-status { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.rg-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; counter-reset: rg; }
+.rg-steps li { display: grid; justify-items: center; gap: 6px; text-align: center; font-size: .82rem; color: var(--muted); }
+.rg-steps li span { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border); background: var(--panel); }
+.rg-steps li.done { color: var(--text); font-weight: 600; }
+.rg-steps li.done span { border-color: var(--ok, #15803d); background: var(--ok, #15803d); }
+@media (max-width: 560px) {
+  .rg-ask-btn { width: 100%; justify-content: center; }
+  .rg-owner { grid-template-columns: auto minmax(0, 1fr); }
+  .rg-owner .btn { grid-column: 1 / -1; width: 100%; }
+  .rg-list .cs-doc { grid-template-columns: auto minmax(0, 1fr); }
+  .rg-list .cs-doc-side { grid-column: 2; justify-items: start; grid-auto-flow: column; justify-content: start; align-items: center; gap: 8px; }
+}

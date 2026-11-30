@@ -76,7 +76,9 @@
           </div>
         </fieldset>
         <fieldset class="rp-block"><legend>${icon("pin")} Où ?</legend>
-          <label>Adresse du dépannage<input name="address" required maxlength="300" autocomplete="street-address" placeholder="Rue et n°, NPA localité"></label>
+          <label>Adresse du dépannage<input name="address" required maxlength="300" autocomplete="street-address" placeholder="Rue et n°, NPA localité" list="repairAddresses"></label>
+          <datalist id="repairAddresses"></datalist>
+          <p class="muted rp-hint" id="repairAddressHint" hidden>Les immeubles de cette régie et de ses clients sont proposés en tapant dans le champ.</p>
           <label>Appartement / étage<input name="unit" maxlength="120" placeholder="Ex. 3e étage, appartement 12"></label>
         </fieldset>
         <fieldset class="rp-block"><legend>${icon("user")} Chez qui ?</legend>
@@ -173,6 +175,7 @@
       ${signed ? docs : ""}
       ${signed ? invoiceBlock : ""}
       <div class="pj-infos">
+        ${p.request ? info("Demande", "alert", `<b>${p.request.urgent ? '<span class="status danger">Urgent</span> ' : ""}Reçue le ${esc(when(p.request.at))}</b><small>${esc(p.request.name || "")} via l’espace client</small>${p.request.access ? `<small>Accès : ${esc(p.request.access)}</small>` : ""}`) : ""}
         ${info("Donneur d’ordre", "building", `<b>${esc(client?.name || "—")}</b>${client?.status === "Prospect" ? badge("Pas encore client") : ""}${r.requesterContact ? `<small>${esc(r.requesterContact)}</small>` : ""}${phone ? `<a href="tel:${esc(tel(phone))}">${esc(phone)}</a>` : ""}${email ? `<a href="mailto:${esc(email)}">${esc(email)}</a>` : ""}${r.requesterReference ? `<small class="muted">Référence : ${esc(r.requesterReference)}</small>` : ""}`)}
         ${info("Lieu", "pin", `<b>${esc(p.address || "—")}</b>${r.unit ? `<small>${esc(r.unit)}</small>` : ""}`)}
         ${info("Résident", "user", `<b>${esc(r.residentName || "—")}</b>${r.residentPhone ? `<a href="tel:${esc(tel(r.residentPhone))}">${esc(r.residentPhone)}</a>` : ""}`)}
@@ -418,13 +421,38 @@
   document.addEventListener("change", (event) => {
     const t = event.target;
     if (t.closest?.("#repairSign") && t.name === "confirmed") document.querySelector("#repairSign .error").textContent = "";
-    if (t.id === "repairClient") document.getElementById("repairNewRequester").hidden = !!t.value;
+    if (t.id === "repairClient") {
+      document.getElementById("repairNewRequester").hidden = !!t.value;
+      buildingChoices(t.value);
+    }
     if (t.id === "repairCompany") {
       document.getElementById("repairClient").innerHTML = clientOptions(t.value);
       document.getElementById("repairTechnician").innerHTML = technicianOptions(t.value);
       document.getElementById("repairNewRequester").hidden = false;
     }
   });
+  // The buildings of the chosen régie (its intervention addresses, and its managed clients'),
+  // offered while typing the address of the repair.
+  function buildingChoices(clientId) {
+    const list = document.getElementById("repairAddresses");
+    const hint = document.getElementById("repairAddressHint");
+    if (!list) return;
+    const C = window.SGOContacts;
+    const all = live(state().clients);
+    const regie = all.find((c) => String(c.id) === String(clientId));
+    const owners = regie ? all.filter((c) => String(c.regieId || "") === String(regie.id)) : [];
+    const out = [];
+    for (const c of regie ? [regie, ...owners] : []) {
+      for (const x of C ? C.sites(c) : []) out.push([C.siteText(x), [x.label, c === regie ? "" : c.name].filter(Boolean).join(" · ")]);
+      if (c !== regie && C) out.push([C.billingText(c), c.name]);
+    }
+    const seen = new Set();
+    list.innerHTML = out
+      .filter(([text]) => text && !seen.has(text) && seen.add(text))
+      .map(([text, label]) => `<option value="${esc(text)}"${label ? ` label="${esc(label)}"` : ""}></option>`)
+      .join("");
+    if (hint) hint.hidden = !list.children.length;
+  }
   document.addEventListener("submit", async (event) => {
     const form = event.target;
     if (!["repairNew", "repairReport", "repairSign", "repairMail"].includes(form.id)) return;
