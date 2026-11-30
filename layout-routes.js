@@ -54,6 +54,15 @@ function cleanLayout(input) {
     ...(quick ? { quick } : {}),
   };
 }
+// « Personnaliser l'accueil »: the blocks of one's home page, in one's order, the ones kept out of
+// sight, and whether each takes the whole width or half of it.
+function cleanHome(input) {
+  if (!input || typeof input !== "object") D.fail("Accueil invalide.");
+  const size = {};
+  for (const [id, v] of Object.entries(input.size && typeof input.size === "object" ? input.size : {}).slice(0, 20))
+    if (ID.test(id) && (v === "half" || v === "wide")) size[id] = v;
+  return { order: ids(input.order, 20), hidden: ids(input.hidden, 20), size };
+}
 const isGroupAdmin = (u) => u.role === "admin" && u.company === "group";
 
 function routes(db) {
@@ -67,7 +76,7 @@ function routes(db) {
   r.get(
     "/",
     wrap(async (req, res) => {
-      res.json({ mine: await read("user:" + req.user.id), shared: await read("shared"), canShare: isGroupAdmin(req.user) });
+      res.json({ mine: await read("user:" + req.user.id), shared: await read("shared"), canShare: isGroupAdmin(req.user), home: await read("home:" + req.user.id) });
     }),
   );
   // scope « mine » (the person's own menu) or « shared » (the menu everyone starts from);
@@ -75,6 +84,17 @@ function routes(db) {
   r.post(
     "/",
     wrap(async (req, res) => {
+      // One's home page: kept apart from the menu, so that saving one never undoes the other.
+      if (req.body?.scope === "home") {
+        const key = "home:" + req.user.id;
+        if (req.body.layout === null) await db.query("DELETE FROM ui_layouts WHERE scope=$1", [key]);
+        else
+          await db.query(
+            "INSERT INTO ui_layouts(scope,layout,updated_by,updated_at) VALUES($1,$2,$3,NOW()) ON CONFLICT(scope) DO UPDATE SET layout=EXCLUDED.layout,updated_by=EXCLUDED.updated_by,updated_at=NOW()",
+            [key, JSON.stringify(cleanHome(req.body.layout)), String(req.user.email || "")],
+          );
+        return res.json({ ok: true, home: await read(key) });
+      }
       const scope = req.body?.scope === "shared" ? "shared" : "mine";
       if (scope === "shared" && !isGroupAdmin(req.user)) D.fail("Seule l’administration du groupe choisit le menu de tout le monde.", 403);
       const key = scope === "shared" ? "shared" : "user:" + req.user.id;
@@ -94,4 +114,4 @@ function routes(db) {
   );
   return r;
 }
-module.exports = { routes, cleanLayout, ensureSchema };
+module.exports = { routes, cleanLayout, cleanHome, ensureSchema };

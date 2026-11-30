@@ -17,7 +17,7 @@ const {
 
 const DEFAULT_PREFS = Object.freeze({
   language: "fr",
-  theme: "system",
+  theme: "dark",
   defaultCompany: "",
   defaultPage: "dashboard",
   dateFormat: "CH",

@@ -269,7 +269,7 @@
     window.SGOAccountPreferences = prefs;
     document.documentElement.lang = prefs.language || "fr";
     document.documentElement.dataset.textSize = prefs.textSize || "normal";
-    const theme = prefs.theme || "system",
+    const theme = prefs.theme || "dark",
       light = theme === "light" || (theme === "system" && matchMedia("(prefers-color-scheme: light)").matches);
     document.body.classList.toggle("light", light);
     localStorage.setItem("sgo_theme", light ? "light" : "dark");
@@ -554,7 +554,16 @@
       }
     } catch {}
   }
+  // The light/dark button of the top bar: the choice is kept with the account, so the next
+  // visit (on any device) opens the same way.
+  async function setTheme(theme) {
+    const current = cache?.preferences || (await core().api("account/preferences")).preferences;
+    const out = await core().api("account/preferences", { preferences: { ...current, theme } });
+    if (cache) cache.preferences = out.preferences;
+    window.SGOAccountPreferences = out.preferences;
+  }
   window.SGOAccountCenter = {
+    setTheme,
     afterRender() {
       if (core()?.getPage?.() === "settings") load();
       else if (!window.SGOAccountPreferences) bootstrapPrefs();

@@ -131,17 +131,17 @@ const navSections = [
 const navigationGroups = navSections.map((s) => [s.label, s.pages]);
 // « Personnaliser le menu »: the person's own arrangement, else the one the administration chose for
 // everyone, else the menu above. Kept on the server (and on this device, to show it at once).
-let uiLayout = { mine: null, shared: null, canShare: false },
+let uiLayout = { mine: null, shared: null, canShare: false, home: null },
   uiLayoutFor = null;
 const activeLayout = () => uiLayout.mine || uiLayout.shared || null;
 const layoutKey = () => "sgo.layout." + (profile?.id ?? "");
 function loadLayout() {
   if (!profile || uiLayoutFor === profile.id) return;
   uiLayoutFor = profile.id;
-  uiLayout = { mine: null, shared: null, canShare: false };
+  uiLayout = { mine: null, shared: null, canShare: false, home: null };
   try {
     const cached = JSON.parse(localStorage.getItem(layoutKey()) || "null");
-    if (cached && typeof cached === "object") uiLayout = { mine: cached.mine || null, shared: cached.shared || null, canShare: !!cached.canShare };
+    if (cached && typeof cached === "object") uiLayout = { mine: cached.mine || null, shared: cached.shared || null, canShare: !!cached.canShare, home: cached.home || null };
   } catch {
     /* only a convenience */
   }
@@ -150,7 +150,7 @@ function loadLayout() {
     .catch(() => {});
 }
 function setLayoutState(out) {
-  const next = { mine: out.mine || null, shared: out.shared || null, canShare: !!out.canShare };
+  const next = { mine: out.mine || null, shared: out.shared || null, canShare: !!out.canShare, home: ("home" in out ? out.home : uiLayout.home) || null };
   const changed = JSON.stringify(next) !== JSON.stringify(uiLayout);
   uiLayout = next;
   try {
@@ -1437,6 +1437,84 @@ function arrangedQuickActions(layout = activeLayout()) {
   const rank = (x) => (order.includes(x.label) ? order.indexOf(x.label) : order.length + all.indexOf(x));
   return all.filter((x) => !(q.hidden || []).includes(x.label)).sort((a, b) => rank(a) - rank(b)).slice(0, 12);
 }
+// « Personnaliser l'accueil »: the home page is made of blocks; each person chooses which ones,
+// in which order, taking the whole width or half of it. Kept on the server, apart from the menu.
+const HOME_BLOCKS = [
+  { id: "quick", label: "Que voulez-vous faire ?", size: "wide" },
+  { id: "figures", label: "Chiffres clés", size: "wide" },
+  { id: "todo", label: "À faire", size: "half" },
+  { id: "today", label: "Planning du jour", size: "half", when: () => pageAvailable("planning") },
+  { id: "clock", label: "Mon pointage", size: "half", when: () => profile.role === "employee" && !!profile.employee_id },
+  { id: "projects", label: "Chantiers en cours", size: "wide", when: () => pageAvailable("projects") },
+  { id: "quotes", label: "Devis récents", size: "wide", when: () => pageAvailable("quotes") && can(fin) },
+  { id: "more", label: "Point du jour et prochaines interventions", size: "wide" },
+];
+// The blocks this person may have, in their order, with their width; hidden ones are marked.
+function homeBlocks(home = uiLayout.home) {
+  const order = home?.order || [];
+  const rank = (b) => (order.includes(b.id) ? order.indexOf(b.id) : order.length + HOME_BLOCKS.indexOf(b));
+  return HOME_BLOCKS.filter((b) => !b.when || b.when())
+    .sort((a, b) => rank(a) - rank(b))
+    .map((b) => ({ ...b, size: home?.size?.[b.id] || b.size, hidden: (home?.hidden || []).includes(b.id) }));
+}
+// The day's planning, as on the board: start and end, the job, who and where.
+function homeTodayHtml(todayIso) {
+  const role = profile.role;
+  const mine = (x) => role !== "employee" || same(x.employeeId, profile.employee_id);
+  const slots = visible("planning")
+    .filter((x) => x.date === todayIso && mine(x))
+    .sort((a, b) => String(a.start || "").localeCompare(String(b.start || "")));
+  const tomorrow = new Date(todayIso + "T12:00:00Z");
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const next = visible("planning").filter((x) => x.date === tomorrow.toISOString().slice(0, 10) && mine(x)).length;
+  const row = (x) => {
+    const p = x.project ? find("projects", x.project) : null;
+    const who = role === "employee" ? "" : find("employees", x.employeeId)?.name || "";
+    const where = p?.address || x.location || "";
+    const open = p ? `data-action="project" data-id="${esc(p.id)}"` : 'data-shortcut="planning"';
+    return `<li><button type="button" class="home-slot" ${open}><span class="home-slot-time"><b>${esc(x.start || "")}</b><small>${esc(x.end || "")}</small></span><span class="home-slot-bar" aria-hidden="true"></span><span class="home-slot-text"><b>${esc(p?.title || x.title || name("projects", x.project) || "Intervention")}</b><small>${esc([who, where].filter(Boolean).join(" · "))}</small></span></button></li>`;
+  };
+  return `<section class="card home-today" aria-label="Planning du jour"><div class="home-today-head"><h2 class="home-title">Planning du jour</h2><button type="button" class="link-btn" data-shortcut="planning">Ouvrir le planning</button></div>${
+    slots.length
+      ? `<ul class="home-today-list">${slots.map(row).join("")}</ul>`
+      : `<p class="home-empty">Rien de prévu aujourd’hui.${next ? ` Demain : ${next} intervention${next > 1 ? "s" : ""}.` : ""}</p>`
+  }</section>`;
+}
+// The latest quotes, to follow them from the home page.
+function homeQuotesHtml() {
+  const list = visible("quotes")
+    .slice()
+    .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.id).localeCompare(String(a.id)))
+    .slice(0, 5);
+  if (!list.length) return "";
+  return (
+    `<div class="home-block-head"><h2 class="home-title">Devis récents</h2><button type="button" class="link-btn" data-shortcut="quotes">Tous les devis</button></div>` +
+    table(
+      ["Numéro", "Client", "Objet", "Montant", "Statut"],
+      list.map((q) => [`<button type="button" class="link-btn" data-action="quote" data-id="${esc(q.id)}">${esc(q.id)}</button>`, esc(name("clients", q.clientId)), esc(q.title || ""), money(q.amount), badge(q.status)]),
+    )
+  );
+}
+// The window of « Personnaliser l'accueil »: show or hide, width, order.
+function homeCustomize() {
+  const rows = homeBlocks()
+    .map(
+      (b) => `<li class="hc-row" data-block="${esc(b.id)}"><label class="hc-show"><input type="checkbox"${b.hidden ? "" : " checked"}><span>${esc(b.label)}</span></label><select class="hc-size" aria-label="Largeur de « ${esc(b.label)} »"><option value="wide"${b.size === "wide" ? " selected" : ""}>Pleine largeur</option><option value="half"${b.size === "half" ? " selected" : ""}>Demi-largeur</option></select><span class="hc-move"><button type="button" class="btn ghost small" data-action="hc-up" aria-label="Monter « ${esc(b.label)} »">${uiIcon("arrow-up")}</button><button type="button" class="btn ghost small" data-action="hc-down" aria-label="Descendre « ${esc(b.label)} »">${uiIcon("arrow-down")}</button></span></li>`,
+    )
+    .join("");
+  modal(
+    "Personnaliser l’accueil",
+    `<div class="hc"><p class="muted">Cochez les blocs à afficher, choisissez leur largeur et leur ordre. Deux blocs en demi-largeur se placent côte à côte. Seul votre accueil change.</p><ul class="hc-list" id="hcList">${rows}</ul>${
+      window.SGOMenuEditor ? `<p><button type="button" class="link-btn" data-action="hc-buttons">Choisir les boutons de « Que voulez-vous faire ? »</button></p>` : ""
+    }<p id="formError" role="alert" class="error"></p><div class="form-actions"><button type="button" class="btn secondary" data-action="hc-reset">Accueil par défaut</button><button type="button" class="btn primary" data-action="hc-save">${uiIcon("check")}<span>Enregistrer</span></button></div></div>`,
+  );
+}
+async function saveHome(layout) {
+  const out = await api("layout", { scope: "home", layout });
+  setLayoutState({ ...uiLayout, home: out?.home ?? null });
+  closeModal(true);
+  render();
+}
 // Home: what to do first (big buttons), what is waiting (a list that opens the right page),
 // and a few numbers that matter. Each role sees its own.
 function dashboard() {
@@ -1485,7 +1563,10 @@ function dashboard() {
     const low = visible("inventory").filter((x) => Number(x.min) > 0 && Number(x.stock) <= Number(x.min));
     if (low.length) todo.push({ tone: "info", icon: "inventory", page: "inventory", text: `${low.length} article${low.length > 1 ? "s" : ""} à recommander`, detail: low.slice(0, 2).map((x) => x.name).join(", ") });
   }
-  if (has("planning") && role !== "client") {
+  const blocks = homeBlocks();
+  const shown = (id) => blocks.some((b) => b.id === id && !b.hidden);
+  // Today's interventions: in the planning block when it is shown, else here.
+  if (has("planning") && role !== "client" && !shown("today")) {
     const mine = visible("planning").filter((x) => x.date === todayIso && (role !== "employee" || same(x.employeeId, profile.employee_id)));
     if (mine.length)
       todo.push({ tone: "ok", icon: "planning", page: "planning", text: role === "employee" ? `Aujourd’hui : ${mine.map((x) => `${x.start}–${x.end} ${name("projects", x.project)}`).join(" · ")}` : `${mine.length} intervention${mine.length > 1 ? "s" : ""} prévue${mine.length > 1 ? "s" : ""} aujourd’hui` });
@@ -1519,19 +1600,33 @@ function dashboard() {
   }
   const figuresHtml = `<section class="home-figures" aria-label="Chiffres">${figures.map(([label, value]) => `<article class="card home-figure"><span>${esc(label)}</span><b>${esc(value)}</b></article>`).join("")}</section>`;
 
-  const intro = `<section class="workspace-welcome"><div><p class="eyebrow">${esc(new Date().toLocaleDateString("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Zurich" }))}</p><h1>Bonjour, ${first}.</h1></div></section>`;
-  const projectsHtml =
-    has("projects") && visible("projects").length
-      ? heading(role === "client" ? "Mes chantiers" : role === "employee" ? "Mes chantiers" : "Chantiers en cours") + projectRows(visible("projects").filter((p) => role === "client" || p.status !== "Terminé").slice(0, 6))
-      : "";
-  return (
-    intro +
-    quickHtml +
-    `<div class="home-columns">${todoHtml}${figuresHtml}</div>` +
-    (role === "employee" ? clockView() : "") +
-    projectsHtml +
-    '<div id="homeMore" class="home-more"></div>'
-  );
+  // Where one works: the chosen company, else one's own, else the whole group.
+  const co = find("companies", company || profile.company);
+  const where = !co || co.id === "group" ? "Vue globale" : co.name;
+  const when = new Date().toLocaleDateString("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Zurich" });
+  const intro = `<section class="workspace-welcome home-head"><div><p class="home-eyebrow">${esc(where)} · ${esc(when)}</p><h1>Bonjour, ${first}</h1></div><button type="button" class="btn secondary" data-action="home-customize">${uiIcon("edit")}<span>Personnaliser l’accueil</span></button></section>`;
+  const runningJobs = has("projects") ? visible("projects").filter((p) => p.status !== "Terminé") : [];
+  const projectsHtml = runningJobs.length ? heading(role === "employee" ? "Mes chantiers" : "Chantiers en cours") + projectRows(runningJobs.slice(0, 6)) : "";
+  const parts = {
+    quick: quickHtml,
+    figures: figuresHtml,
+    todo: todoHtml,
+    today: () => homeTodayHtml(todayIso),
+    clock: () => clockView(),
+    projects: projectsHtml,
+    quotes: () => homeQuotesHtml(),
+  };
+  const board = blocks
+    .map((b) => {
+      // The assistant's « Point du jour » and the next interventions arrive here once loaded;
+      // when hidden, they arrive out of sight.
+      if (b.id === "more") return `<div id="homeMore" class="home-more home-block home-${b.size}"${b.hidden ? " hidden" : ""}></div>`;
+      if (b.hidden) return "";
+      const html = typeof parts[b.id] === "function" ? parts[b.id]() : parts[b.id];
+      return html ? `<div class="home-block home-${b.size}" data-block="${b.id}">${html}</div>` : "";
+    })
+    .join("");
+  return intro + `<div class="home-board">${board}</div>`;
 }
 function clockView() {
   if (!profile.employee_id) return "";
@@ -5385,10 +5480,9 @@ document.addEventListener("click", async (e) => {
       clearSession();
     } else if (a === "theme") {
       document.body.classList.toggle("light");
-      localStorage.setItem(
-        "sgo_theme",
-        document.body.classList.contains("light") ? "light" : "dark",
-      );
+      const theme = document.body.classList.contains("light") ? "light" : "dark";
+      localStorage.setItem("sgo_theme", theme);
+      window.SGOAccountCenter?.setTheme?.(theme).catch(() => {});
     } else if (a === "refresh") {
       await refresh();
       notice("");
@@ -5535,6 +5629,27 @@ document.addEventListener("click", async (e) => {
       $("modalTitle").textContent = "Nouvelle régie";
       if ($("f_type")) $("f_type").value = "Régie";
       fillRegies({});
+    } else if (a === "home-customize") homeCustomize();
+    else if (a === "hc-up" || a === "hc-down") {
+      const li = b.closest(".hc-row");
+      const to = a === "hc-up" ? li?.previousElementSibling : li?.nextElementSibling;
+      if (li && to) {
+        if (a === "hc-up") to.before(li);
+        else to.after(li);
+        b.focus();
+      }
+    } else if (a === "hc-save") {
+      const rows = [...document.querySelectorAll("#hcList .hc-row")];
+      const size = {};
+      for (const r of rows) size[r.dataset.block] = r.querySelector(".hc-size").value;
+      await saveHome({ order: rows.map((r) => r.dataset.block), hidden: rows.filter((r) => !r.querySelector(".hc-show input").checked).map((r) => r.dataset.block), size });
+      toast("Accueil enregistré.");
+    } else if (a === "hc-reset") {
+      await saveHome(null);
+      toast("Accueil par défaut rétabli.");
+    } else if (a === "hc-buttons") {
+      closeModal(true);
+      window.SGOMenuEditor?.open();
     } else if (a === "regie-request") regieRequestForm(id || "");
     else if (a === "regie-repair") regieRepairModal(id);
     else if (a === "regie-pick") regiePicker(id);
@@ -6521,9 +6636,10 @@ window.SGOChatCore = {
   },
 };
 
+// The deep black of the logos unless the person chose the light theme.
 document.body.classList.toggle(
   "light",
-  localStorage.getItem("sgo_theme") !== "dark",
+  localStorage.getItem("sgo_theme") === "light",
 );
 if (token)
   refresh(false)
