@@ -96,6 +96,7 @@ function createApp(db = pool) {
   app.use("/api/profit", require("./profit-routes").routes(db));
   app.use("/api/moving-public", require("./moving-routes").publicRoutes(db));
   app.use("/api/moving", require("./moving-routes").routes(db));
+  app.use("/api/surveys", require("./survey-routes").routes(db));
   app.use("/api/reviews-public", require("./review-routes").publicRoutes(db));
   app.use("/api/reviews", require("./review-routes").routes(db));
   app.use("/api/pro", require("./pro-routes").routes(db));
@@ -140,6 +141,7 @@ function createApp(db = pool) {
     "bank-suite.js",
     "trade-suite.js",
     "moving-suite.js",
+    "survey-suite.js",
     "inventaire.js",
     "avis.js",
     "supplier-parse.js",

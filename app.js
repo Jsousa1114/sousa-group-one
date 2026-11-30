@@ -101,6 +101,7 @@ const menus = {
   tools: ["Outillage", [...ops, "accounting", "employee"]],
   maintenance: ["Maintenance", [...ops, "accounting", "client"]],
   trade: ["Démarches", [...ops, "accounting"]],
+  surveys: ["Relevés", [...ops, "accounting", "employee"]],
   documents: ["Documents", Object.keys(roles)],
   messages: ["Messages", Object.keys(roles)],
   mailbox: ["Boîte mail", Object.keys(roles).filter((r) => r !== "client")],
@@ -119,7 +120,7 @@ const menus = {
 const navSections = [
   { id: "home", label: "Accueil", icon: "dashboard", pages: ["dashboard"] },
   { id: "communication", label: "Communication", icon: "messages", pages: ["messages", "mailbox", "whatsapp", "phone"] },
-  { id: "work", label: "Chantiers", icon: "projects", pages: ["projects", "clients", "maintenance", "trade", "documents"] },
+  { id: "work", label: "Chantiers", icon: "projects", pages: ["projects", "clients", "surveys", "maintenance", "trade", "documents"] },
   { id: "team", label: "Équipe", icon: "planning", pages: ["planning", "time", "absences", "employees"] },
   { id: "money", label: "Finances", icon: "invoices", pages: ["quotes", "invoices", "payments", "expenses"] },
   { id: "stock", label: "Matériel", icon: "inventory", pages: ["inventory", "tools", "vehicles", "suppliers"] },
@@ -219,6 +220,7 @@ function navigationIcon(key) {
     admin: '<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>',
     users: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
     repair: '<path d="M15.5 3.5a4.5 4.5 0 0 0-4.2 6.1L4 16.9a1.9 1.9 0 0 0 2.7 2.7l7.3-7.3a4.5 4.5 0 0 0 6.1-4.2l-2.6 2.6-2.4-.6-.6-2.4 2.6-2.6Z"/>',
+    surveys: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
   };
   const aliases = {maintenance:"planning",tools:"settings",suppliers:"inventory",companies:"projects",pilotage:"reports",advanced:"dashboard",audit:"quotes"};
   return `<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${paths[key] || paths[aliases[key]] || paths.documents}</svg>`;
@@ -399,7 +401,7 @@ function chooseNavApp(address) {
 let goPending = "";
 // Statuses in colour: done in green, under way in blue, waiting in orange, a problem in red.
 const STATUS_TONE = {
-  ok: ["Payée", "Payé", "Accepté", "Acceptée", "Validée", "Validé", "Approuvée", "Approuvé", "Terminé", "Terminée", "Actif", "Active", "Signé", "Signée", "En service", "Livré", "Livrée", "Encaissé"],
+  ok: ["Payée", "Payé", "Accepté", "Acceptée", "Validée", "Validé", "Approuvée", "Approuvé", "Terminé", "Terminée", "Actif", "Active", "Signé", "Signée", "En service", "Livré", "Livrée", "Encaissé", "Devis créé"],
   info: ["Émise", "Émis", "Envoyé", "Envoyée", "En cours", "Planifié", "Planifiée", "Ouvert", "Ouverte", "Confirmé", "Confirmée"],
   warning: ["À relier", "À accepter", "À payer", "Demandé", "En attente", "Partiellement payée", "Partiel", "À valider", "Proposé", "Proposée", "En pause", "À relancer", "Pas encore client", "À faire signer"],
   danger: ["En retard", "Refusé", "Refusée", "Annulé", "Annulée", "Rejeté", "Rejetée", "Hors service", "Expiré", "Expirée", "Bloqué", "Bloquée", "Échec"],
@@ -979,6 +981,7 @@ function render() {
   if (page === "whatsapp") window.SGOWhatsApp?.render?.($("whatsappRoot"));
   if (page === "phone") window.SGOPhone?.render?.($("phoneRoot"));
   if (page === "trade") window.SGOTrade?.render?.($("tradeRoot"));
+  if (page === "surveys") window.SGOSurveys?.render?.($("surveyRoot"));
   if (page === "advanced" && window.SGOP2Center?.render)
     window.SGOP2Center.render($("p2Standalone")).catch((e) => notice(e.message));
   if (page === "pro" && window.SGOProSuite?.render)
@@ -1190,6 +1193,7 @@ function dashboard() {
   } else {
     if (can(fin)) action("quotes", "Nouveau devis", 'data-action="new" data-id="quotes"');
     if (can(fin)) action("quotes", "Devis par la voix ou photo", 'data-p3-action="quick-quote"');
+    if (can(fin) && has("surveys") && window.SGOSurveys) action("surveys", "Nouveau relevé", 'data-survey-action="new"');
     if (can(fin)) action("invoices", "Nouvelle facture", 'data-action="new" data-id="invoices"');
     if (can(ops)) action("projects", "Nouveau chantier", 'data-action="new" data-id="projects"');
     if (can(ops) && window.SGORepair) action("repair", "Dépannage", 'data-repair-action="new"');
@@ -1199,6 +1203,7 @@ function dashboard() {
       action("go", "Y aller", `data-action="go-tour" data-id="${esc(profile.employee_id)}"`);
     if (role === "employee" && has("planning")) action("planning", "Mon planning", 'data-shortcut="planning"');
     if (can([...hr, "manager", "employee"]) && has("time")) action("time", "Ajouter des heures", 'data-action="time-add"');
+    if (!can(fin) && has("surveys") && window.SGOSurveys) action("surveys", "Nouveau relevé", 'data-survey-action="new"');
     if (role === "employee" && has("absences")) action("absences", "Demander une absence", 'data-action="absence-form"');
     if (has("phone")) action("phone", "Appeler", 'data-shortcut="phone"');
     if (has("messages")) action("messages", "Messages", 'data-shortcut="messages"');
@@ -2444,6 +2449,7 @@ const views = {
   whatsapp: () => '<div id="whatsappRoot" class="wa-root"></div>',
   phone: () => '<div id="phoneRoot" class="ph-root"></div>',
   trade: () => '<div id="tradeRoot" class="trade-root"><p class="muted">Chargement des démarches…</p></div>',
+  surveys: () => '<div id="surveyRoot" class="sv-root"><p class="muted">Chargement des relevés…</p></div>',
   reports: reportsView,
   pilotage: () =>
     heading("Pilotage") +
@@ -4024,6 +4030,7 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
     btnI(pdfLabel, "finance-pdf", k + ":" + id, main.length ? "secondary" : "primary", "download"),
     finance && !draft ? btnI("Préparer e-mail avec PDF (.eml)", "finance-email", k + ":" + id, "secondary", "mail") : "",
     finance ? btnI("Dupliquer", "finance-copy", k + ":" + id, "secondary", "copy") : "",
+    quote && r.surveyId && window.SGOSurveys ? `<button type="button" class="btn secondary" data-survey-action="open" data-id="${esc(r.surveyId)}">${navigationIcon("surveys")}<span>Voir le relevé</span></button>` : "",
   ].filter(Boolean);
   const more = finance
     ? [
@@ -5923,6 +5930,14 @@ window.addEventListener("online", () => {
 });
 window.SGOChatCore = {
   assetModal,
+  // A draft quote opened to be completed (prices to check); once saved, the quote is shown.
+  editQuote: (id) => {
+    const r = find("quotes", id);
+    if (!r) return notice("Devis introuvable : actualisez la page.");
+    if (r.status !== "Brouillon") return documentModal("quotes", id);
+    financeForm("quotes", r);
+    if ($("entityForm")) $("entityForm").dataset.afterSave = "document";
+  },
   // A draft invoice opened to be completed; once saved, the invoice is shown (to issue it).
   editInvoice: (id) => {
     const r = find("invoices", id);

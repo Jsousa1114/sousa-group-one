@@ -7,10 +7,10 @@
     PAGE = 25,
     MAX_SORT_COLUMNS = 6;
   // Pages whose rows come in the order they were added: shown most recent first.
-  const RECENT_FIRST = new Set(["quotes", "invoices", "payments", "expenses", "projects", "clients", "maintenance", "time", "absences", "documents", "planning"]);
+  const RECENT_FIRST = new Set(["quotes", "invoices", "payments", "expenses", "projects", "clients", "maintenance", "time", "absences", "documents", "planning", "surveys"]);
   // The pages that are lists: their tools from 2 rows. Elsewhere (reports…), only long tables;
   // never on the home page.
-  const LIST_PAGES = new Set(["quotes", "invoices", "payments", "expenses", "projects", "clients", "maintenance", "time", "absences", "documents", "planning", "inventory", "suppliers", "vehicles", "tools", "employees", "companies", "audit"]);
+  const LIST_PAGES = new Set(["quotes", "invoices", "payments", "expenses", "projects", "clients", "maintenance", "time", "absences", "documents", "planning", "surveys", "inventory", "suppliers", "vehicles", "tools", "employees", "companies", "audit"]);
   const SKIP_PAGES = new Set(["dashboard"]);
   const SKIP = /^(|actions?|photo|fiche et compte)$/i;
   const memory = new Map();

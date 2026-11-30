@@ -54,7 +54,7 @@ async function setup(role = "admin", options = {}) {
 }
 // The menu shows seven sections; the pages of the open section are its tabs.
 const SECTION_OF = {
-  dashboard: "home", messages: "communication", projects: "work", clients: "work", documents: "work", maintenance: "work",
+  dashboard: "home", messages: "communication", projects: "work", clients: "work", surveys: "work", documents: "work", maintenance: "work",
   planning: "team", time: "team", absences: "team", employees: "team",
   quotes: "money", invoices: "money", payments: "money", expenses: "money",
   inventory: "stock", tools: "stock", vehicles: "stock", suppliers: "stock",
