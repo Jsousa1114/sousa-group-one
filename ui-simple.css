@@ -843,3 +843,33 @@ label.qq-mode { position: relative; }
   .section-head > .actions > .qq-open { flex: 1 1 100%; order: 3; justify-content: center; }
 }
 .qq-listening[hidden] { display: none; }
+
+/* Quote / invoice lines: a head with the handle to drag the line, its number, and its buttons */
+.invoice-line { position:relative; background:var(--panel); }
+.invoice-line > .line-head { grid-column:1 / -1; display:flex; align-items:center; gap:8px; min-width:0; }
+.invoice-line > label:first-of-type { grid-column:1 / -1; }
+.invoice-line .line-grip { flex:none; display:inline-flex; align-items:center; justify-content:center; width:40px; height:40px; margin:0; padding:0; border:1px solid var(--border); border-radius:10px; background:var(--panel2); color:var(--muted); cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+.invoice-line .line-grip:hover, .invoice-line .line-grip:focus-visible { color:var(--text); border-color:var(--action); }
+.invoice-line .line-no { flex:1; min-width:0; font-weight:700; color:var(--text); }
+.invoice-line .line-tools { display:flex; gap:2px; flex:none; }
+.invoice-line .line-tool { display:inline-flex; align-items:center; justify-content:center; width:40px; height:40px; margin:0; padding:0; border:1px solid transparent; border-radius:10px; background:none; color:var(--muted); cursor:pointer; }
+.invoice-line .line-tool:hover { background:var(--panel2); color:var(--text); }
+.invoice-line .line-tool:disabled { opacity:.3; cursor:default; background:none; }
+.invoice-line .line-tool[data-action="remove-line"]:hover { color:#b42318; }
+#lines.single-line .line-grip, #lines.single-line .line-tool[data-action="line-up"], #lines.single-line .line-tool[data-action="line-down"], #lines.single-line .line-tool[data-action="remove-line"] { display:none; }
+#lines.lines-sorting { user-select:none; -webkit-user-select:none; }
+.invoice-line .line-name { display:none; }
+/* While a line is dragged, every line folds down to its title: the whole order fits on the screen. */
+#lines.lines-sorting .invoice-line > :not(.line-head) { display:none; }
+#lines.lines-sorting .invoice-line { margin:8px 0; padding:8px 12px; }
+#lines.lines-sorting .line-tools { display:none; }
+#lines.lines-sorting .line-no { flex:none; }
+#lines.lines-sorting .line-name { display:block; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); }
+.invoice-line.line-dragging { z-index:5; border-color:var(--action); box-shadow:0 14px 34px #0003; cursor:grabbing; }
+.invoice-line.line-dragging .line-grip { cursor:grabbing; color:var(--action); border-color:var(--action); }
+.invoice-line.line-moved { animation:line-moved 1s ease-out; }
+@keyframes line-moved { from { background:var(--accent-soft); border-color:var(--action); } to { background:var(--panel); } }
+@media (prefers-reduced-motion: reduce) { .invoice-line.line-moved { animation:none; } }
+.line-order-hint { display:flex; align-items:center; gap:6px; }
+#lines.single-line ~ .line-order-hint, .line-order-hint:has(+ #lines.single-line) { display:none; }
+@media (max-width: 600px) { .invoice-line .line-tool, .invoice-line .line-grip { width:38px; height:38px; } .invoice-line .line-tools { gap:0; } }
