@@ -1832,14 +1832,8 @@ test("the home page is made of blocks one arranges: order, width, hidden ones", 
   const order = () => [...d.querySelectorAll(".home-board > [data-block]")].map((x) => x.dataset.block + ":" + (x.classList.contains("home-wide") ? "wide" : "half"));
   try {
     assert.match(d.querySelector(".home-quick").textContent, /Que voulez-vous faire/);
-    // As drawn in « Sousa One – Accueil »: figures, quick buttons, the latest quotes (two thirds)
-    // with « À faire » and the planning beside them (one third each).
-    assert.deepEqual(order().slice(0, 2), ["figures:wide", "quick:wide"]);
-    // No quote yet: « À faire » and the planning share the line.
-    assert.ok(order().includes("todo:half") && order().includes("today:half"), order().join());
+    assert.deepEqual(order().slice(0, 4), ["quick:wide", "figures:wide", "todo:half", "today:half"]);
     assert.match(d.querySelector(".home-today").textContent, /07:30[\s\S]*Project/);
-    assert.match(d.querySelector(".home-today").textContent, /Cette semaine/);
-    assert.ok(d.querySelector('.home-new-menu [data-action="new"][data-id="quotes"]'), "« Nouveau » offers a new quote");
     assert.doesNotMatch(d.querySelector(".home-todo").textContent, /prévue/, "today's work is in the planning block");
     click(h, '[data-action="home-customize"]');
     const row = (id) => d.querySelector(`#hcList [data-block="${id}"]`);
@@ -1847,13 +1841,12 @@ test("the home page is made of blocks one arranges: order, width, hidden ones", 
     row("today").querySelector('[data-action="hc-up"]').click();
     row("today").querySelector('[data-action="hc-up"]').click();
     row("quick").querySelector(".hc-size").value = "half";
-    assert.deepEqual([...row("quick").querySelectorAll(".hc-size option")].map((o) => o.value), ["wide", "large", "half", "small"]);
     row("figures").querySelector(".hc-show input").checked = false;
     click(h, '[data-action="hc-save"]');
     for (let i = 0; i < 20 && order()[0] !== "today:half"; i++) await flush();
     const sent = h.requests.filter((r) => r.url.endsWith("/layout") && r.opts.method === "POST").map((r) => JSON.parse(r.opts.body));
     assert.equal(sent.at(-1).scope, "home");
-    assert.deepEqual(sent.at(-1).layout.order.slice(0, 4), ["figures", "more", "today", "quick"]);
+    assert.deepEqual(sent.at(-1).layout.order.slice(0, 4), ["today", "quick", "figures", "todo"]);
     assert.deepEqual(sent.at(-1).layout.hidden, ["figures"]);
     assert.deepEqual(order().slice(0, 3), ["today:half", "quick:half", "todo:half"]);
     assert.match(d.querySelector(".home-todo").textContent, /À faire/);

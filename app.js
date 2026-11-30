@@ -1024,28 +1024,6 @@ function render() {
         .join("") +
       `<button type="button" class="bottom-item ${current && !shown.includes(current) ? "active" : ""}" data-action="open-side" aria-label="Toutes les rubriques"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg><span>Plus</span></button>`;
   }
-  // Phones: the round « + » creates what the page is about.
-  const fab = $("fabNew");
-  if (fab) {
-    const FAB = {
-      dashboard: ["home-new", "", "Nouveau"],
-      quotes: ["new", "quotes", "Nouveau devis"],
-      invoices: ["new", "invoices", "Nouvelle facture"],
-      projects: ["new", "projects", "Nouveau chantier"],
-      clients: ["new", "clients", "Nouveau client"],
-      planning: ["new", "planning", "Planifier"],
-      expenses: ["new", "expenses", "Nouvelle dépense"],
-    };
-    const f = profile.role === "client" ? null : FAB[page];
-    const allowed = f && (f[0] === "home-new" ? arrangedQuickActions().length > 0 : can(createRoles[f[1]] || []));
-    fab.hidden = !allowed;
-    if (allowed) {
-      fab.dataset.action = f[0];
-      fab.dataset.id = f[1];
-      fab.setAttribute("aria-label", f[2]);
-      fab.innerHTML = uiIcon("plus");
-    }
-  }
   $("nav").scrollTop = navScroll;
   $("companyFilter").innerHTML =
     '<option value="">Vue globale</option>' +
@@ -1461,26 +1439,15 @@ function arrangedQuickActions(layout = activeLayout()) {
 }
 // « Personnaliser l'accueil »: the home page is made of blocks; each person chooses which ones,
 // in which order, taking the whole width or half of it. Kept on the server, apart from the menu.
-// Widths: the whole line, two thirds, half, one third (a two-thirds block keeps two one-third
-// blocks beside it, one above the other).
-const HOME_SIZES = [
-  ["wide", "Pleine largeur"],
-  ["large", "Grand (2/3)"],
-  ["half", "Moitié"],
-  ["small", "Petit (1/3)"],
-];
-const homeQuotesShown = () => pageAvailable("quotes") && can(fin);
-// « À faire » and the planning sit beside the latest quotes when there are some, else share the line.
-const homeBesideQuotes = () => (homeQuotesShown() && visible("quotes").length ? "small" : "half");
 const HOME_BLOCKS = [
-  { id: "figures", label: "Chiffres clés", size: "wide" },
-  { id: "more", label: "Point du jour et prochaines interventions", size: "wide" },
   { id: "quick", label: "Que voulez-vous faire ?", size: "wide" },
-  { id: "quotes", label: "Derniers devis", size: "large", when: homeQuotesShown },
-  { id: "todo", label: "À faire", size: homeBesideQuotes },
-  { id: "today", label: "Planning du jour", size: homeBesideQuotes, when: () => pageAvailable("planning") },
+  { id: "figures", label: "Chiffres clés", size: "wide" },
+  { id: "todo", label: "À faire", size: "half" },
+  { id: "today", label: "Planning du jour", size: "half", when: () => pageAvailable("planning") },
   { id: "clock", label: "Mon pointage", size: "half", when: () => profile.role === "employee" && !!profile.employee_id },
   { id: "projects", label: "Chantiers en cours", size: "wide", when: () => pageAvailable("projects") },
+  { id: "quotes", label: "Devis récents", size: "wide", when: () => pageAvailable("quotes") && can(fin) },
+  { id: "more", label: "Point du jour et prochaines interventions", size: "wide" },
 ];
 // The blocks this person may have, in their order, with their width; hidden ones are marked.
 function homeBlocks(home = uiLayout.home) {
@@ -1488,7 +1455,7 @@ function homeBlocks(home = uiLayout.home) {
   const rank = (b) => (order.includes(b.id) ? order.indexOf(b.id) : order.length + HOME_BLOCKS.indexOf(b));
   return HOME_BLOCKS.filter((b) => !b.when || b.when())
     .sort((a, b) => rank(a) - rank(b))
-    .map((b) => ({ ...b, size: home?.size?.[b.id] || (typeof b.size === "function" ? b.size() : b.size), hidden: (home?.hidden || []).includes(b.id) }));
+    .map((b) => ({ ...b, size: home?.size?.[b.id] || b.size, hidden: (home?.hidden || []).includes(b.id) }));
 }
 // The day's planning, as on the board: start and end, the job, who and where.
 function homeTodayHtml(todayIso) {
@@ -1507,25 +1474,11 @@ function homeTodayHtml(todayIso) {
     const open = p ? `data-action="project" data-id="${esc(p.id)}"` : 'data-shortcut="planning"';
     return `<li><button type="button" class="home-slot" ${open}><span class="home-slot-time"><b>${esc(x.start || "")}</b><small>${esc(x.end || "")}</small></span><span class="home-slot-bar" aria-hidden="true"></span><span class="home-slot-text"><b>${esc(p?.title || x.title || name("projects", x.project) || "Intervention")}</b><small>${esc([who, where].filter(Boolean).join(" · "))}</small></span></button></li>`;
   };
-  // The week (Monday to Sunday): interventions, and who is still free.
-  const day = new Date(todayIso + "T12:00:00Z");
-  const monday = new Date(day);
-  monday.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
-  const sunday = new Date(monday);
-  sunday.setUTCDate(monday.getUTCDate() + 6);
-  const [from, to] = [monday, sunday].map((d) => d.toISOString().slice(0, 10));
-  const week = visible("planning").filter((x) => x.date >= from && x.date <= to && mine(x));
-  const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
-  let weekText = plural(week.length, "intervention");
-  if (role !== "employee") {
-    const busy = new Set(week.map((x) => String(x.employeeId)));
-    const free = visible("employees").filter((e) => !e.deletedAt && e.status !== "Inactif" && !busy.has(String(e.id))).length;
-    weekText += ` · ${free} salarié${free > 1 ? "s" : ""} libre${free > 1 ? "s" : ""}`;
-  }
-  const canPlan = can(ops) && pageAvailable("planning");
-  return `<section class="card home-today" aria-label="Planning du jour"><div class="home-today-head"><h2 class="home-title">Planning</h2><button type="button" class="link-btn" data-shortcut="planning">Ouvrir</button></div><dl class="home-week"><div><dt>Aujourd’hui</dt><dd>${slots.length ? plural(slots.length, "intervention") : "Rien de prévu"}</dd></div><div><dt>Cette semaine</dt><dd>${esc(weekText)}</dd></div></dl>${
-    slots.length ? `<ul class="home-today-list">${slots.map(row).join("")}</ul>` : next ? `<p class="home-empty">Demain : ${plural(next, "intervention")}.</p>` : ""
-  }${canPlan ? `<div class="home-today-foot"><button type="button" class="btn ghost" data-action="new" data-id="planning">Planifier une intervention</button></div>` : ""}</section>`;
+  return `<section class="card home-today" aria-label="Planning du jour"><div class="home-today-head"><h2 class="home-title">Planning du jour</h2><button type="button" class="link-btn" data-shortcut="planning">Ouvrir le planning</button></div>${
+    slots.length
+      ? `<ul class="home-today-list">${slots.map(row).join("")}</ul>`
+      : `<p class="home-empty">Rien de prévu aujourd’hui.${next ? ` Demain : ${next} intervention${next > 1 ? "s" : ""}.` : ""}</p>`
+  }</section>`;
 }
 // The latest quotes, to follow them from the home page.
 function homeQuotesHtml() {
@@ -1534,21 +1487,24 @@ function homeQuotesHtml() {
     .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.id).localeCompare(String(a.id)))
     .slice(0, 5);
   if (!list.length) return "";
-  return `<section class="card home-quotes" aria-label="Derniers devis"><div class="home-block-head"><h2 class="home-title">Derniers devis</h2><button type="button" class="link-btn" data-shortcut="quotes">Voir tous les devis</button></div>${table(
-    ["N°", "Client", "Objet", "Montant", "Statut"],
-    list.map((q) => [`<button type="button" class="link-btn" data-action="quote" data-id="${esc(q.id)}">${esc(q.id)}</button>`, esc(name("clients", q.clientId)), `<span class="home-object">${esc(q.title || "")}</span>`, money(q.amount), badge(q.status)]),
-  )}</section>`;
+  return (
+    `<div class="home-block-head"><h2 class="home-title">Devis récents</h2><button type="button" class="link-btn" data-shortcut="quotes">Tous les devis</button></div>` +
+    table(
+      ["Numéro", "Client", "Objet", "Montant", "Statut"],
+      list.map((q) => [`<button type="button" class="link-btn" data-action="quote" data-id="${esc(q.id)}">${esc(q.id)}</button>`, esc(name("clients", q.clientId)), esc(q.title || ""), money(q.amount), badge(q.status)]),
+    )
+  );
 }
 // The window of « Personnaliser l'accueil »: show or hide, width, order.
 function homeCustomize() {
   const rows = homeBlocks()
     .map(
-      (b) => `<li class="hc-row" data-block="${esc(b.id)}"><label class="hc-show"><input type="checkbox"${b.hidden ? "" : " checked"}><span>${esc(b.label)}</span></label><select class="hc-size" aria-label="Largeur de « ${esc(b.label)} »">${HOME_SIZES.map(([v, l]) => `<option value="${v}"${b.size === v ? " selected" : ""}>${l}</option>`).join("")}</select><span class="hc-move"><button type="button" class="btn ghost small" data-action="hc-up" aria-label="Monter « ${esc(b.label)} »">${uiIcon("arrow-up")}</button><button type="button" class="btn ghost small" data-action="hc-down" aria-label="Descendre « ${esc(b.label)} »">${uiIcon("arrow-down")}</button></span></li>`,
+      (b) => `<li class="hc-row" data-block="${esc(b.id)}"><label class="hc-show"><input type="checkbox"${b.hidden ? "" : " checked"}><span>${esc(b.label)}</span></label><select class="hc-size" aria-label="Largeur de « ${esc(b.label)} »"><option value="wide"${b.size === "wide" ? " selected" : ""}>Pleine largeur</option><option value="half"${b.size === "half" ? " selected" : ""}>Demi-largeur</option></select><span class="hc-move"><button type="button" class="btn ghost small" data-action="hc-up" aria-label="Monter « ${esc(b.label)} »">${uiIcon("arrow-up")}</button><button type="button" class="btn ghost small" data-action="hc-down" aria-label="Descendre « ${esc(b.label)} »">${uiIcon("arrow-down")}</button></span></li>`,
     )
     .join("");
   modal(
     "Personnaliser l’accueil",
-    `<div class="hc"><p class="muted">Cochez les blocs à afficher, choisissez leur largeur et leur ordre. Les blocs se placent côte à côte quand ils tiennent sur la ligne (un grand bloc garde deux petits à côté de lui). Seul votre accueil change.</p><ul class="hc-list" id="hcList">${rows}</ul>${
+    `<div class="hc"><p class="muted">Cochez les blocs à afficher, choisissez leur largeur et leur ordre. Deux blocs en demi-largeur se placent côte à côte. Seul votre accueil change.</p><ul class="hc-list" id="hcList">${rows}</ul>${
       window.SGOMenuEditor ? `<p><button type="button" class="link-btn" data-action="hc-buttons">Choisir les boutons de « Que voulez-vous faire ? »</button></p>` : ""
     }<p id="formError" role="alert" class="error"></p><div class="form-actions"><button type="button" class="btn secondary" data-action="hc-reset">Accueil par défaut</button><button type="button" class="btn primary" data-action="hc-save">${uiIcon("check")}<span>Enregistrer</span></button></div></div>`,
   );
@@ -1592,7 +1548,7 @@ function dashboard() {
     if (drafts.length) todo.push({ tone: "info", icon: "invoices", page: "invoices", text: `${drafts.length} facture${drafts.length > 1 ? "s" : ""} en brouillon à émettre` });
   }
   if (has("quotes")) {
-    const waiting = visible("quotes").filter((q) => ["Émise", "Envoyé"].includes(q.status));
+    const waiting = visible("quotes").filter((q) => q.status === "Envoyé");
     if (waiting.length) todo.push({ tone: "warn", icon: "quotes", page: "quotes", text: role === "client" ? `${waiting.length} devis à accepter` : `${waiting.length} devis en attente de réponse`, detail: money(waiting.reduce((t, q) => t + (Number(q.amount) || 0), 0)) });
   }
   if (has("time") && can([...hr, "manager"])) {
@@ -1615,7 +1571,7 @@ function dashboard() {
     if (mine.length)
       todo.push({ tone: "ok", icon: "planning", page: "planning", text: role === "employee" ? `Aujourd’hui : ${mine.map((x) => `${x.start}–${x.end} ${name("projects", x.project)}`).join(" · ")}` : `${mine.length} intervention${mine.length > 1 ? "s" : ""} prévue${mine.length > 1 ? "s" : ""} aujourd’hui` });
   }
-  const todoHtml = `<section class="card home-todo" aria-label="À faire"><h2 class="home-title">À faire${todo.length ? ` <span class="home-count">${todo.length}</span>` : ""}</h2>${
+  const todoHtml = `<section class="card home-todo" aria-label="À faire"><h2 class="home-title">À faire</h2>${
     todo.length
       ? `<ul class="home-todo-list">${todo
           .map((t) => `<li><button type="button" class="home-todo-item tone-${t.tone}" data-shortcut="${t.page}"><span class="home-todo-icon">${navigationIcon(t.icon)}</span><span class="home-todo-text"><b>${esc(t.text)}</b>${t.detail ? `<small>${esc(t.detail)}</small>` : ""}</span><span class="home-todo-go" aria-hidden="true">›</span></button></li>`)
@@ -1625,51 +1581,32 @@ function dashboard() {
 
   // A few numbers that matter.
   const figures = [];
-  const add = (label, value, note = "", page = "", tone = "", chf = false) => figures.push({ label, value, note, page, tone, chf });
-  const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
-  // The amount as everywhere else (« 7 134.60 »), « CHF » shown apart.
-  const amount = (n) => money(n).replace(/\s*CHF\s*/, "").trim();
-  const openInvoices = visible("invoices").filter(open);
-  const openBalance = openInvoices.reduce((t, i) => t + (Number(i.amount) || 0) - (Number(i.paid) || 0), 0);
-  const runningJobs = visible("projects").filter((p) => p.status === "En cours");
-  const lateJobs = runningJobs.filter((p) => p.end && p.end < todayIso).length;
-  if (role === "employee") {
+  const openBalance = visible("invoices").filter(open).reduce((t, i) => t + (Number(i.amount) || 0) - (Number(i.paid) || 0), 0);
+  const running = visible("projects").filter((p) => p.status === "En cours").length;
+  if (role === "client") {
+    figures.push(["Mes chantiers", visible("projects").length]);
+    figures.push(["Solde à payer", money(openBalance)]);
+  } else if (role === "employee") {
     const e = find("employees", profile.employee_id);
     const monthHours = visible("time").filter((t) => (t.date || "") >= startOfMonth && same(t.employeeId, profile.employee_id)).reduce((t, x) => t + (Number(x.hours) || 0), 0);
-    add("Mes heures ce mois", monthHours.toFixed(1) + " h", "", "time");
-    add("Vacances restantes", (e?.vacation ?? 0) + " jours", "", "absences");
-    add("Mes chantiers", visible("projects").length, "", "projects");
+    figures.push(["Mes heures ce mois", monthHours.toFixed(1) + " h"]);
+    figures.push(["Vacances restantes", (e?.vacation ?? 0) + " jours"]);
+    figures.push(["Mes chantiers", visible("projects").length]);
   } else {
-    if (can(fin)) {
-      const firstDue = openInvoices.map((i) => i.due).filter(Boolean).sort()[0];
-      add("À encaisser", amount(openBalance), openInvoices.length ? `${plural(openInvoices.length, "facture")}${firstDue ? " · échéance " + date(firstDue).slice(0, 5) : ""}` : "Rien à encaisser", "invoices", "", true);
-      const issued = visible("invoices").filter((i) => (i.date || "") >= startOfMonth && i.status !== "Brouillon");
-      const month = new Date().toLocaleDateString("fr-CH", { month: "long", timeZone: "Europe/Zurich" });
-      add("Facturé en " + month, amount(issued.reduce((t, i) => t + (Number(i.amount) || 0), 0)), `${plural(issued.length, "facture")} émise${issued.length > 1 ? "s" : ""}`, "invoices", "", true);
-    }
-    if (has("quotes") && can(fin)) add("Devis en attente", visible("quotes").filter((q) => ["Émise", "Envoyé"].includes(q.status)).length, "Réponse client attendue", "quotes");
-    add("Chantiers en cours", runningJobs.length, lateJobs ? `${plural(lateJobs, "chantier")} en retard` : "Aucun en retard", "projects", lateJobs ? "danger" : "ok");
-    if (!can(fin) && has("time")) add("Heures ce mois", visible("time").filter((t) => (t.date || "") >= startOfMonth).reduce((t, x) => t + (Number(x.hours) || 0), 0).toFixed(1) + " h", "", "time");
+    if (can(fin)) figures.push(["À encaisser", money(openBalance)]);
+    if (can(fin)) figures.push(["Facturé ce mois", money(visible("invoices").filter((i) => (i.date || "") >= startOfMonth && i.status !== "Brouillon").reduce((t, i) => t + (Number(i.amount) || 0), 0))]);
+    figures.push(["Chantiers en cours", running]);
+    if (!can(fin) && has("time")) figures.push(["Heures ce mois", visible("time").filter((t) => (t.date || "") >= startOfMonth).reduce((t, x) => t + (Number(x.hours) || 0), 0).toFixed(1) + " h"]);
   }
-  const figuresHtml = `<section class="home-figures" aria-label="Chiffres clés">${figures
-    .map(
-      (f) =>
-        `<button type="button" class="card home-figure"${f.page && has(f.page) ? ` data-shortcut="${f.page}"` : " disabled"}><span class="hf-label">${esc(f.label)}</span><b class="hf-value">${f.chf ? "<small>CHF</small> " : ""}${esc(f.value)}</b>${f.note ? `<span class="hf-note${f.tone ? " tone-" + f.tone : ""}">${esc(f.note)}</span>` : ""}</button>`,
-    )
-    .join("")}</section>`;
+  const figuresHtml = `<section class="home-figures" aria-label="Chiffres">${figures.map(([label, value]) => `<article class="card home-figure"><span>${esc(label)}</span><b>${esc(value)}</b></article>`).join("")}</section>`;
 
   // Where one works: the chosen company, else one's own, else the whole group.
   const co = find("companies", company || profile.company);
   const where = !co || co.id === "group" ? "Vue globale" : co.name;
   const when = new Date().toLocaleDateString("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Zurich" });
-  const newMenu = quick.length
-    ? `<details class="home-new"><summary class="btn primary">${uiIcon("plus")}<span>Nouveau</span>${uiIcon("chevron-down")}</summary><div class="home-new-menu">${quick
-        .map((q) => `<button type="button" ${q.attrs}>${navigationIcon(q.icon)}<span>${esc(q.label)}</span></button>`)
-        .join("")}</div></details>`
-    : "";
-  const intro = `<section class="workspace-welcome home-head"><div><p class="home-eyebrow">${esc(where)} · ${esc(when)}</p><h1>Bonjour, ${first}</h1></div><div class="home-head-actions"><button type="button" class="btn ghost" data-action="home-customize" aria-label="Personnaliser l’accueil">Personnaliser</button>${newMenu}</div></section>`;
-  const activeJobs = has("projects") ? visible("projects").filter((p) => p.status !== "Terminé") : [];
-  const projectsHtml = activeJobs.length ? heading(role === "employee" ? "Mes chantiers" : "Chantiers en cours") + projectRows(activeJobs.slice(0, 6)) : "";
+  const intro = `<section class="workspace-welcome home-head"><div><p class="home-eyebrow">${esc(where)} · ${esc(when)}</p><h1>Bonjour, ${first}</h1></div><button type="button" class="btn secondary" data-action="home-customize">${uiIcon("edit")}<span>Personnaliser l’accueil</span></button></section>`;
+  const runningJobs = has("projects") ? visible("projects").filter((p) => p.status !== "Terminé") : [];
+  const projectsHtml = runningJobs.length ? heading(role === "employee" ? "Mes chantiers" : "Chantiers en cours") + projectRows(runningJobs.slice(0, 6)) : "";
   const parts = {
     quick: quickHtml,
     figures: figuresHtml,
@@ -5693,13 +5630,6 @@ document.addEventListener("click", async (e) => {
       if ($("f_type")) $("f_type").value = "Régie";
       fillRegies({});
     } else if (a === "home-customize") homeCustomize();
-    else if (a === "home-new")
-      modal(
-        "Nouveau",
-        `<div class="home-new-sheet">${arrangedQuickActions()
-          .map((q) => `<button type="button" class="home-action" ${q.attrs}><span class="home-action-icon">${navigationIcon(q.icon)}</span><span>${esc(q.label)}</span></button>`)
-          .join("")}</div>`,
-      );
     else if (a === "hc-up" || a === "hc-down") {
       const li = b.closest(".hc-row");
       const to = a === "hc-up" ? li?.previousElementSibling : li?.nextElementSibling;
@@ -6142,17 +6072,6 @@ document.addEventListener("click", async (e) => {
     }
   } catch (err) {
     notice(err.message);
-  }
-});
-document.addEventListener("click", (e) => {
-  for (const d of document.querySelectorAll("details.home-new[open]"))
-    if (!d.contains(e.target) || e.target.closest(".home-new-menu button")) d.open = false;
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
-  for (const d of document.querySelectorAll("details.home-new[open]")) {
-    d.open = false;
-    d.querySelector("summary")?.focus();
   }
 });
 document.addEventListener("submit", async (e) => {

@@ -1,6 +1,6 @@
 "use strict";
 
-const STATIC_CACHE = "sgo-shell-2026-11-30-mk1",
+const STATIC_CACHE = "sgo-shell-2026-11-30-nr7",
   STATIC_ASSETS = [
     "/",
     "/index.html",
