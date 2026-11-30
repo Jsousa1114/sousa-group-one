@@ -8,6 +8,10 @@
     MAX_SORT_COLUMNS = 6;
   // Pages whose rows come in the order they were added: shown most recent first.
   const RECENT_FIRST = new Set(["quotes", "invoices", "payments", "expenses", "projects", "clients", "maintenance", "time", "absences", "documents", "planning"]);
+  // The pages that are lists: their tools from 2 rows. Elsewhere (reports…), only long tables;
+  // never on the home page.
+  const LIST_PAGES = new Set(["quotes", "invoices", "payments", "expenses", "projects", "clients", "maintenance", "time", "absences", "documents", "planning", "inventory", "suppliers", "vehicles", "tools", "employees", "companies", "audit"]);
+  const SKIP_PAGES = new Set(["dashboard"]);
   const SKIP = /^(|actions?|photo|fiche et compte)$/i;
   const memory = new Map();
   let focused = null;
@@ -47,7 +51,7 @@
     const tbody = table.tBodies[0];
     if (!tbody) return;
     const trs = [...tbody.rows];
-    if (trs.length < MIN_ROWS) return;
+    if (trs.length < (LIST_PAGES.has(pageKey) ? 2 : MIN_ROWS)) return;
     table.dataset.lt = "1";
     const headers = [...(table.tHead?.rows[0]?.cells || [])].map((th) => th.textContent.replace(/\s+/g, " ").trim());
     const key = `${pageKey}|${index}|${headers.join("/")}`;
@@ -224,7 +228,7 @@
   }
 
   function enhance(root, pageKey = "") {
-    if (!root) return;
+    if (!root || SKIP_PAGES.has(String(pageKey))) return;
     [...root.querySelectorAll("table.data-table:not([data-lt])")]
       .filter((table) => !table.closest("#modalBody, details, .no-list-tools"))
       .forEach((table, index) => setup(table, String(pageKey || ""), index));
