@@ -541,6 +541,8 @@ function enhanceContent(root) {
     queued = false;
     enhanceContent($("content"));
     enhanceContent($("modalBody"));
+    // Search, sort, status filters and « show more » on long lists.
+    window.SGOListTools?.enhance($("content"), page);
   };
   const observer = window.MutationObserver && new MutationObserver(() => {
     if (queued) return;
@@ -2483,6 +2485,7 @@ const columns = {
     ["email", "E-mail"],
     ["phone", "Téléphone"],
     ["city", "Ville"],
+    ["lastWork", "Dernier chantier"],
   ],
   payments: [
     ["invoice", "Facture"],
@@ -2614,7 +2617,9 @@ function genericPage(k) {
             ? money(stockValue(r))
             : k === "clients" && ["name", "email", "phone"].includes(f)
             ? clientCell(r, f)
-            : k === "expenses" && ["project", "vatInfo"].includes(f)
+            : k === "clients" && f === "lastWork"
+            ? clientLastWork(r)
+            : k === "expenses" && ["project", "vatInfo", "supplier"].includes(f)
             ? expenseCell(r, f)
             : ["amount", "buy", "sell", "salary"].includes(f)
             ? money(r[f])
@@ -3166,6 +3171,8 @@ function expenseSplit(amount, mode, rate) {
 }
 function expenseCell(r, f) {
   if (f === "project") return r.project ? esc(name("projects", r.project)) : "—";
+  // The supplier as typed, or the name of the supplier of the address book it refers to.
+  if (f === "supplier") return esc((state.suppliers || []).find((s) => same(s.id, r.supplier))?.name || r.supplier || "—");
   if (r.vatMode === "none" || (r.vatMode === undefined && Number(r.vatRate) === 0 && r.vatRate !== undefined && r.vatRate !== "")) return "Sans TVA";
   if (r.vatMode) return `${esc(vatNumber(r.vatRate))} % · ${money(r.vat)}<br><small class="muted">HT ${money(r.amountHT)}</small>`;
   if (r.vatRate !== undefined && r.vatRate !== null && r.vatRate !== "") return `${esc(vatNumber(r.vatRate))} % comprise`;
@@ -3261,6 +3268,16 @@ function newForm(k) {
 }
 // Several e-mails and phone numbers per client, each with a label; the first is the main one.
 // In the list of clients: the name opens the card; the main e-mail / number, and how many more.
+// The date of a client's latest project (to sort clients by their last job).
+function clientLastWork(r) {
+  const last = visible("projects")
+    .filter((p) => same(p.clientId, r.id) && !p.deletedAt)
+    .map((p) => p.end || p.start || String(p.createdAt || "").slice(0, 10))
+    .filter(Boolean)
+    .sort()
+    .at(-1);
+  return last ? date(last) : "—";
+}
 function clientCell(r, f) {
   if (f === "name") return `<button type="button" class="link-btn client-name" data-action="client-card" data-id="${esc(r.id)}">${esc(r.name)}</button>${r.status === "Prospect" ? " " + badge("Pas encore client") : ""}`;
   const C = window.SGOContacts;

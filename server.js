@@ -127,6 +127,7 @@ function createApp(db = pool) {
     "pro-suite.js",
     "repair-suite.js",
     "stock-suite.js",
+    "list-tools.js",
     "mail-center.js",
     "webmail-center.js",
     "webmail.css",
