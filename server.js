@@ -139,6 +139,7 @@ function createApp(db = pool) {
     "phone.css",
     "ui-simple.css",
     "trade.css",
+    "brand-theme.css",
     "bank-suite.js",
     "trade-suite.js",
     "moving-suite.js",

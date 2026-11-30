@@ -78,6 +78,7 @@ async function setup(
           json: async () => ({ error: "Test save failure" }),
         };
       const body = JSON.parse(opts.body);
+      if (url.endsWith("/layout")) return { ok: true, json: async () => ({ ok: true, home: body.scope === "home" ? body.layout : undefined }) };
       if (url.endsWith("/messages")) {
         return {
           ok: true,
@@ -1817,6 +1818,38 @@ test("a régie's space: its interventions and owners, an intervention asked from
     d.querySelector('[data-action="regie-repair"][data-id="p1"]').click();
     assert.match(d.querySelector(".rg-sheet").textContent, /Minuterie changée/);
     assert.equal(d.querySelectorAll(".rg-steps li.done").length, 3, "done but no signed PDF yet");
+  } finally {
+    h.close();
+  }
+});
+
+test("the home page is made of blocks one arranges: order, width, hidden ones", async () => {
+  const h = await setup("admin", false, false, (d) => {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich" }).format(new Date());
+    d.planning = [{ id: "pl1", employeeId: "e1", project: "p1", date: day, start: "07:30", end: "12:00", company: "home" }];
+  });
+  const d = h.w.document;
+  const order = () => [...d.querySelectorAll(".home-board > [data-block]")].map((x) => x.dataset.block + ":" + (x.classList.contains("home-wide") ? "wide" : "half"));
+  try {
+    assert.match(d.querySelector(".home-quick").textContent, /Que voulez-vous faire/);
+    assert.deepEqual(order().slice(0, 4), ["quick:wide", "figures:wide", "todo:half", "today:half"]);
+    assert.match(d.querySelector(".home-today").textContent, /07:30[\s\S]*Project/);
+    assert.doesNotMatch(d.querySelector(".home-todo").textContent, /prévue/, "today's work is in the planning block");
+    click(h, '[data-action="home-customize"]');
+    const row = (id) => d.querySelector(`#hcList [data-block="${id}"]`);
+    row("today").querySelector('[data-action="hc-up"]').click();
+    row("today").querySelector('[data-action="hc-up"]').click();
+    row("today").querySelector('[data-action="hc-up"]').click();
+    row("quick").querySelector(".hc-size").value = "half";
+    row("figures").querySelector(".hc-show input").checked = false;
+    click(h, '[data-action="hc-save"]');
+    for (let i = 0; i < 20 && order()[0] !== "today:half"; i++) await flush();
+    const sent = h.requests.filter((r) => r.url.endsWith("/layout") && r.opts.method === "POST").map((r) => JSON.parse(r.opts.body));
+    assert.equal(sent.at(-1).scope, "home");
+    assert.deepEqual(sent.at(-1).layout.order.slice(0, 4), ["today", "quick", "figures", "todo"]);
+    assert.deepEqual(sent.at(-1).layout.hidden, ["figures"]);
+    assert.deepEqual(order().slice(0, 3), ["today:half", "quick:half", "todo:half"]);
+    assert.match(d.querySelector(".home-todo").textContent, /À faire/);
   } finally {
     h.close();
   }

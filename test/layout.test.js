@@ -7,7 +7,7 @@ const bcrypt = require("bcryptjs");
 const { database } = require("./database");
 const { migrate } = require("../db");
 const { createApp } = require("../server");
-const { cleanLayout } = require("../layout-routes");
+const { cleanLayout, cleanHome } = require("../layout-routes");
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || "layout-tests-secret-at-least-32-characters";
 let db, server, url;
@@ -46,7 +46,7 @@ test.after(async () => {
 const mine = { sections: [{ id: "work", label: "Terrain", pages: ["surveys", "projects", "clients"] }, { id: "home", pages: ["dashboard"] }], hidden: ["maintenance"], bottom: ["work", "home"] };
 
 test("each person keeps their own menu; the administration sets everyone's", async () => {
-  assert.deepEqual((await call("director")).data, { mine: null, shared: null, canShare: false });
+  assert.deepEqual((await call("director")).data, { mine: null, shared: null, canShare: false, home: null });
   const saved = await call("director", { scope: "mine", layout: mine });
   assert.equal(saved.status, 200, JSON.stringify(saved.data));
   assert.deepEqual(saved.data.mine.sections[0], { id: "work", label: "Terrain", custom: false, pages: ["surveys", "projects", "clients"] });
@@ -90,4 +90,24 @@ test("what is stored is kept within bounds", () => {
   assert.deepEqual(out.bottom, ["home", "work", "money", "team"]);
   assert.deepEqual(out.quick, { order: ["Nouveau relevé"], hidden: ["Appeler"] });
   assert.throws(() => cleanLayout("nope"));
+});
+
+test("one's home page: its blocks in one's order, hidden ones, half or whole width; the menu is kept", async () => {
+  await call("director", { scope: "mine", layout: mine });
+  const saved = await call("director", { scope: "home", layout: { order: ["today", "quick", "todo"], hidden: ["quotes"], size: { today: "wide", todo: "half", quick: "big" } } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.deepEqual(saved.data.home, { order: ["today", "quick", "todo"], hidden: ["quotes"], size: { today: "wide", todo: "half" } });
+  const seen = (await call("director")).data;
+  assert.deepEqual(seen.home.order, ["today", "quick", "todo"]);
+  assert.equal(seen.mine.sections[0].label, "Terrain", "the menu is not touched");
+  // Someone else's home is their own.
+  assert.equal((await call("admin")).data.home, null);
+  assert.equal((await call("director", { scope: "home", layout: null })).data.home, null);
+  assert.equal((await call("director", { scope: "mine", layout: null })).status, 200);
+  assert.equal((await call("client", { scope: "home", layout: "nope" })).status, 400);
+});
+
+test("what is stored for the home page is kept within bounds", () => {
+  assert.deepEqual(cleanHome({ order: ["quick", "quick", "<b>", "today"], hidden: "x", size: { quick: "half", "bad id": "wide", todo: "huge" } }), { order: ["quick", "today"], hidden: [], size: { quick: "half" } });
+  assert.throws(() => cleanHome(null));
 });
