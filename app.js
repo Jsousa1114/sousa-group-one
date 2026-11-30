@@ -3489,12 +3489,27 @@ function newForm(k) {
       ? `<h4 class="spaced">Lignes du document</h4><div id="lines">${lineRow()}</div>${btn("Ajouter une ligne", "add-line")}`
       : k === "clients"
         ? contactsEditor({}) + field(["notes", "Remarques (accès, consignes, interlocuteurs…)", "textarea?"])
-        : "",
+        : k === "projects" && hasTrade("electricite")
+          ? securityReportChoice()
+          : "",
     k === "clients" ? "Nouveau client" : menus[k][0],
   );
   if (k === "clients") arrangeClientForm({});
   if (k === "projects") fillWorkAddress($("f_address"), find("clients", $("f_clientId")?.value), true);
   if (company && $("f_company")) $("f_company").value = company;
+  showSecurityReportChoice();
+}
+// For an electrical job: will a safety report (OIBT) be needed? A small intervention does not need
+// one, and then nothing reminds of it. Shown only when the chosen company does electricity.
+function securityReportChoice() {
+  return `<div id="srChoice" class="sr-choice"><label for="f_securityReport">Rapport de sécurité (OIBT)</label><select id="f_securityReport" name="securityReport"><option value="needed">Nécessaire (chantier, nouvelle installation…)</option><option value="not-needed">Pas nécessaire (petite intervention)</option></select><p class="muted">Sans rapport de sécurité, aucun rappel ne sera fait pour ce chantier. Vous pourrez changer d’avis dans la fiche du chantier.</p></div>`;
+}
+function showSecurityReportChoice() {
+  const box = $("srChoice");
+  if (!box) return;
+  const elec = tradeKind(find("companies", $("f_company")?.value)) === "electricite";
+  box.hidden = !elec;
+  $("f_securityReport").disabled = !elec;
 }
 // Several e-mails and phone numbers per client, each with a label; the first is the main one.
 // In the list of clients: the name opens the card; the main e-mail / number, and how many more.
@@ -5905,6 +5920,7 @@ document.addEventListener("input", (e) => {
   if (e.target.id === "conversationSearch") filterChatConversations(e.target.value);
 });
 document.addEventListener("change", async (e) => {
+  if (e.target.id === "f_company" && $("srChoice")) showSecurityReportChoice();
   if (e.target.id === "f_files") previewChosenFiles(e.target);
   if (["vatMode", "vatRate"].includes(e.target.name) && $("expenseVatPreview")) expensePreview();
   if (e.target.id === "chatFile") {

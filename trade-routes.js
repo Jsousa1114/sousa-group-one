@@ -191,13 +191,19 @@ function routes(db) {
       const reports = ids.length ? (await db.query("SELECT project_id,delivered_on FROM oibt_reports WHERE company = ANY($1::text[])", [ids])).rows : [];
       const reported = new Map(reports.map((x) => [x.project_id, isoDay(x.delivered_on)]));
       const finished = data.projects.filter((p) => !p.deletedAt && ids.includes(p.company) && ["Terminé", "À facturer"].includes(p.status));
-      const missingReports = finished
-        .filter((p) => !reported.has(p.id))
-        .map((p) => ({ id: p.id, title: p.title, company: p.company, clientId: p.clientId, clientName: clients.get(String(p.clientId))?.name || "", address: p.address || "", completedAt: isoDay(p.completedAt) }));
+      const job = (p) => ({ id: p.id, title: p.title, company: p.company, clientId: p.clientId, clientName: clients.get(String(p.clientId))?.name || "", address: p.address || "", completedAt: isoDay(p.completedAt), repair: p.kind === "repair", chosen: !!p.securityReport });
+      const missingReports = finished.filter((p) => !reported.has(p.id) && D.securityReportNeeded(p)).map(job);
+      // Jobs that do not need one (repairs, small interventions): no reminder; can be changed back.
+      const notNeeded = finished
+        .filter((p) => !reported.has(p.id) && !D.securityReportNeeded(p))
+        .sort((a, b) => String(b.completedAt || b.end || "").localeCompare(String(a.completedAt || a.end || "")))
+        .slice(0, 30)
+        .map(job);
       res.json({
         companies: companies.map((c) => ({ id: c.id, name: c.name })),
         installations,
         missingReports,
+        notNeeded,
         canWrite: writer(user),
         counts: {
           late: installations.filter((x) => x.state === "late").length,
@@ -331,7 +337,15 @@ function routes(db) {
       if (!p || !D.canProject(data, user, p)) D.fail("Chantier introuvable.", 404);
       const elec = companyKind(data.companies.find((c) => c.id === p.company)) === "electricite";
       const row = elec ? (await db.query("SELECT delivered_on,notes,installation_id FROM oibt_reports WHERE project_id=$1", [p.id])).rows[0] : null;
-      res.json({ electricity: elec, report: row ? { deliveredOn: isoDay(row.delivered_on), notes: row.notes, installationId: row.installation_id } : null, canWrite: writer(user) });
+      res.json({
+        electricity: elec,
+        report: row ? { deliveredOn: isoDay(row.delivered_on), notes: row.notes, installationId: row.installation_id } : null,
+        needed: D.securityReportNeeded(p),
+        choice: p.securityReport || "",
+        repair: p.kind === "repair",
+        finished: ["Terminé", "À facturer"].includes(p.status),
+        canWrite: writer(user),
+      });
     }),
   );
 
@@ -418,7 +432,7 @@ function routes(db) {
         if (late) items.push({ tone: "danger", page: "trade", tab: "oibt", text: `${late} contrôle${late > 1 ? "s" : ""} OIBT dépassé${late > 1 ? "s" : ""}` });
         if (soon) items.push({ tone: "warn", page: "trade", tab: "oibt", text: `${soon} client${soon > 1 ? "s" : ""} à contacter pour le contrôle OIBT` });
         const reported = new Set((await db.query("SELECT project_id FROM oibt_reports WHERE company = ANY($1::text[])", [elec])).rows.map((x) => x.project_id));
-        const missing = data.projects.filter((p) => !p.deletedAt && elec.includes(p.company) && ["Terminé", "À facturer"].includes(p.status) && !reported.has(p.id)).length;
+        const missing = data.projects.filter((p) => !p.deletedAt && elec.includes(p.company) && ["Terminé", "À facturer"].includes(p.status) && !reported.has(p.id) && D.securityReportNeeded(p)).length;
         if (missing) items.push({ tone: "warn", page: "trade", tab: "oibt", text: `${missing} rapport${missing > 1 ? "s" : ""} de sécurité à enregistrer` });
       }
       const sol = tradeCompanies(data, user, "solaire").map((c) => c.id);

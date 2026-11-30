@@ -860,6 +860,10 @@ function repairReport(p, current = {}) {
   return out;
 }
 const REPAIR_SIGNATURE = ["signedAt", "signedBy", "documentId"];
+// The safety report (« rapport de sécurité », OIBT) after an electrical job: a repair or a small
+// intervention does not need one unless asked; another job does unless said otherwise.
+const SECURITY_REPORT = ["needed", "not-needed"];
+const securityReportNeeded = (p) => (SECURITY_REPORT.includes(p?.securityReport) ? p.securityReport === "needed" : p?.kind !== "repair");
 // The draft invoice of a finished repair: the lines to price (the work, the hours on site) and
 // what was done, the place and the régie's reference printed on it.
 function repairInvoiceDraft(project, d = null) {
@@ -1099,6 +1103,8 @@ function applyCommand(
         plannedHours: p.plannedHours === undefined || p.plannedHours === "" ? 0 : num(p.plannedHours, "Heures prévues", 0, 100000),
         plannedMaterial: p.plannedMaterial === undefined || p.plannedMaterial === "" ? 0 : num(p.plannedMaterial, "Matériel prévu", 0, 1e8),
       };
+      // The safety report (OIBT): chosen when the job is created, else decided by its kind.
+      if (SECURITY_REPORT.includes(p.securityReport)) r.securityReport = p.securityReport;
       if (r.end < r.start) fail("La fin précède le début.");
     } else if (k === "planning") {
       const e = ref(d, "employees", p.employeeId),
@@ -1596,6 +1602,18 @@ function applyCommand(
       );
     d.projects = d.projects.filter((r) => !same(r.id, project.id));
     result = { id: project.id };
+  } else if (action === "project.securityReport") {
+    // Whether this job needs a safety report (OIBT): « needed », « not-needed », or "" to go back
+    // to the usual rule (repairs: no; other jobs: yes).
+    if (!privileged(u, OPS)) fail("Accès refusé.", 403);
+    const r = ref(d, "projects", p.id);
+    if (!canProject(d, u, r)) fail("Accès refusé.", 403);
+    const value = String(p.value ?? "");
+    if (value && !SECURITY_REPORT.includes(value)) fail("Choix invalide.");
+    if (value) r.securityReport = value;
+    else delete r.securityReport;
+    r.updatedAt = now;
+    result = r;
   } else if (action === "project.update") {
     if (!privileged(u, OPS)) fail("Accès refusé.", 403);
     const r = ref(d, "projects", p.id);
@@ -2225,6 +2243,7 @@ module.exports = {
   canContact,
   quoteDepositDue,
   quoteReferenceFor,
+  securityReportNeeded,
   companyBilling,
   clientContactIds,
   canDocument,
