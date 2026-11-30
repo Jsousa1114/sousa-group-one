@@ -171,7 +171,7 @@
       const client = (state().clients || []).find((x) => String(x.id) === String(p.clientId));
       return `<article class="card pro-project-card" data-search="${esc([p.id, p.title, p.address, client?.name, p.status].filter(Boolean).join(" ").toLowerCase())}">
         <div><span class="status neutral">${esc(p.status || "—")}</span><h3>${esc(p.title)}</h3><p>${esc(p.id)} · ${esc(client?.name || "Client")}</p><small>${esc(p.address || "")}</small></div>
-        <div class="pro-project-progress"><b>${esc(p.progress || 0)}%</b><span><i style="width:${Math.max(0, Math.min(100, Number(p.progress) || 0))}%"></i></span></div>
+        <div class="pro-project-progress"><b>${esc(p.progress || 0)}%</b><span><i data-pct="${Math.max(0, Math.min(100, Number(p.progress) || 0))}"></i></span></div>
         ${button("Ouvrir la fiche centrale", "project-central", `data-id="${esc(p.id)}"`, "primary")}
       </article>`;
     }).join("") || `<article class="card empty">Aucun chantier accessible.</article>`;

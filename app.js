@@ -598,8 +598,18 @@ function enhanceContent(root) {
 }
 {
   let queued = false;
+  // Bars drawn from a percentage (« data-pct »): the security policy forbids style attributes
+  // written in the page, so the value is set here, through the style object (allowed).
+  const bars = (root) => {
+    for (const el of root?.querySelectorAll?.("[data-pct]:not([data-pct-done])") || []) {
+      el.style.setProperty("--p", Math.max(0, Math.min(100, Number(el.dataset.pct) || 0)) + "%");
+      el.dataset.pctDone = "1";
+    }
+  };
   const run = () => {
     queued = false;
+    bars($("content"));
+    bars($("modalBody"));
     enhanceContent($("content"));
     enhanceContent($("modalBody"));
     // Search, sort, status filters and « show more » on long lists.
@@ -2454,10 +2464,21 @@ function messagesView() {
   </section>`;
 }
 
+// Whether this person may see margins: asked once per session, so that the figures are only
+// requested by those who may read them (no refused request for the others).
+let marginAccess = null;
+function marginsVisible() {
+  if (!profile) return Promise.resolve(false);
+  const key = profile.id;
+  if (!marginAccess || marginAccess.key !== key)
+    marginAccess = { key, job: ["admin", "direction", "accounting"].includes(profile.role) ? Promise.resolve(true) : profile.role === "client" ? Promise.resolve(false) : api("profit/access").then((x) => !!x?.margins).catch(() => false) };
+  return marginAccess.job;
+}
 // Rapports: sales, costs and margin of the visible projects (single calculation, excluding VAT).
 async function loadProfitReport() {
   const host = $("profitReport");
   if (!host) return;
+  if (!(await marginsVisible())) return host.remove();
   try {
     const out = await api("profit/summary" + (company ? "?company=" + encodeURIComponent(company) : ""));
     if (!$("profitReport")) return;
@@ -4039,6 +4060,7 @@ function projectModal(id) {
 async function loadProfitSummary(id) {
   const host = document.querySelector(`[data-profit-summary="${CSS.escape(String(id))}"]`);
   if (!host) return;
+  if (!(await marginsVisible())) return host.remove();
   try {
     const { profit: f } = await api("profit/project/" + encodeURIComponent(id));
     const tone = f.margin < 0 ? "danger" : f.marginPct != null && f.marginPct < 10 ? "warning" : "ok";

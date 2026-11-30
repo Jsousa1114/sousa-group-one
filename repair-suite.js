@@ -182,8 +182,8 @@
         <h3 class="rp-title">${icon("edit")} Bon de dépannage</h3>
         <div class="rp-grid-3">
           ${field("date", "Date", r.date || p.start, 'type="date"')}
-          <label>Arrivée ${now("arrival")}<input name="arrival" type="time" value="${esc(r.arrival || "")}"></label>
-          <label>Départ ${now("departure")}<input name="departure" type="time" value="${esc(r.departure || "")}"></label>
+          <div class="rp-time"><span class="rp-time-head"><label for="rpArrival">Arrivée</label>${now("arrival")}</span><input id="rpArrival" name="arrival" type="time" value="${esc(r.arrival || "")}"></div>
+          <div class="rp-time"><span class="rp-time-head"><label for="rpDeparture">Départ</label>${now("departure")}</span><input id="rpDeparture" name="departure" type="time" value="${esc(r.departure || "")}"></div>
         </div>
         ${duration(r.arrival, r.departure) ? `<p class="muted rp-duration">Durée sur place : <b>${duration(r.arrival, r.departure)}</b></p>` : ""}
         ${area("work", "Travail effectué", r.work, 4, "Ce que vous avez constaté et réparé")}
