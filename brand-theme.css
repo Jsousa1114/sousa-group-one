@@ -15,8 +15,8 @@ body.light[data-brand="group"] { --brand-fill:#8E939B; }
 
 /* ---- Dark: the deep black of the logos ---- */
 body[data-brand]:not(.light) {
-  --bg:#121214; --soft:#17171A; --panel:#1C1C1F; --panel2:#242428;
-  --border:#34343A; --text:#F3F3F4; --muted:#A8A8AF;
+  --bg:#1A1A1D; --soft:#1F1F23; --panel:#252529; --panel2:#2E2E33;
+  --border:#3D3D44; --text:#F3F3F4; --muted:#ADADB4;
   --action:#D5D8DD; --on-action:#0A0A0B;
   --shadow:0 10px 30px #00000059;
   color-scheme:dark;
@@ -52,9 +52,9 @@ body[data-brand], body.light[data-brand] {
 
 /* ---- The menu: on black, like the logos (light in day mode, below) ---- */
 .sidebar, body.light .sidebar {
-  --text:#F3F3F4; --muted:#A8A8AF; --panel:#1C1C1F; --panel2:#242428; --border:#34343A;
-  --soft:#161618; --accent-soft:color-mix(in srgb, var(--brand-fill) 16%, #161618);
-  background:#161618; border-right:1px solid #27272C; color:var(--text); color-scheme:dark;
+  --text:#F3F3F4; --muted:#ADADB4; --panel:#252529; --panel2:#2E2E33; --border:#3D3D44;
+  --soft:#1E1E21; --accent-soft:color-mix(in srgb, var(--brand-fill) 16%, #1E1E21);
+  background:#1E1E21; border-right:1px solid #303036; color:var(--text); color-scheme:dark;
 }
 body[data-brand] .sidebar { --action:var(--brand-line, #D5D8DD); }
 body[data-brand] { --brand-line:#D5D8DD; }
@@ -65,20 +65,20 @@ body[data-brand="moving"] { --brand-line:#F2647A; }
 body[data-brand="solar"] { --brand-line:#3CCB82; }
 body[data-brand="events"] { --brand-line:#B48AF8; }
 .side-brand span, body.light .side-brand span { color:#A3A3AA; }
-.company-box, body.light .company-box { background:#1C1C1F; border-color:#34343A; }
+.company-box, body.light .company-box { background:#252529; border-color:#3D3D44; }
 .company-box label, body.light .company-box label { color:#A3A3AA; }
 .company-box select, body.light .company-box select { color:#F3F3F4; }
-.company-box select option, body.light .company-box select option { background:#1C1C1F; color:#F3F3F4; }
-.sidebar nav, body.light .sidebar nav { scrollbar-color:#34343A transparent; }
+.company-box select option, body.light .company-box select option { background:#252529; color:#F3F3F4; }
+.sidebar nav, body.light .sidebar nav { scrollbar-color:#3D3D44 transparent; }
 .nav-item, body.light .nav-item { color:#C9C9CE; }
-.nav-item:hover, body.light .nav-item:hover { color:#FFFFFF; background:#202024; }
+.nav-item:hover, body.light .nav-item:hover { color:#FFFFFF; background:#2A2A2F; }
 .nav-item.active, body.light .nav-item.active {
   color:#FFFFFF; background:var(--accent-soft); box-shadow:inset 3px 0 var(--brand-line); font-weight:600;
 }
 .nav-item.active .nav-icon { color:var(--brand-line); }
-.side-bottom, body.light .side-bottom { border-top:1px solid #27272C; }
-.sidebar .btn, body.light .side-bottom .btn { color:#C9C9CE; background:transparent; border:1px solid #34343A; }
-.sidebar .btn:hover, body.light .side-bottom .btn:hover { color:#FFFFFF; background:#202024; }
+.side-bottom, body.light .side-bottom { border-top:1px solid #303036; }
+.sidebar .btn, body.light .side-bottom .btn { color:#C9C9CE; background:transparent; border:1px solid #3D3D44; }
+.sidebar .btn:hover, body.light .side-bottom .btn:hover { color:#FFFFFF; background:#2A2A2F; }
 
 /* ---- Day mode: a light menu beside a slightly darker working area ---- */
 body.light[data-brand] { --brand-dark:var(--action); }
@@ -108,3 +108,45 @@ body.light[data-brand] .sidebar .btn:hover { color:#18181B; background:#D3D3D8; 
 /* ---- Small labels, like the words under the logos ---- */
 .home-eyebrow { display:flex; align-items:center; gap:8px; margin:0; font-size:.72rem; font-weight:600; letter-spacing:.16em; text-transform:uppercase; color:var(--muted); }
 .home-eyebrow::before { content:""; width:18px; height:1px; background:var(--brand-fill); }
+
+/* ---- Buttons, as drawn in « Sousa One – Accueil » (Claude Design): 44 px high, 10 px corners,
+   a fine outline; the main one in the company's colour. The colours stay those above. ---- */
+body[data-brand]:not(.light) { --btn-border:#46464D; }
+body.light[data-brand] { --btn-border:#B9B9C1; }
+.btn {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  min-height:44px; padding:0 16px; border-radius:10px; border:1px solid var(--btn-border);
+  background:var(--panel); color:var(--text); font-size:.875rem; font-weight:600; line-height:1.2;
+}
+.btn:hover { background:var(--panel2); border-color:var(--btn-border); }
+.btn.primary, body.light .btn.primary { background:var(--action); color:var(--on-action); border-color:var(--action); }
+.btn.ghost { background:transparent; font-weight:500; }
+.btn.small, td .btn { min-height:36px; padding:0 12px; border-radius:8px; font-size:.8125rem; }
+.btn .ui-icon, .btn .nav-icon { width:16px; height:16px; flex:0 0 16px; }
+.icon { width:44px; height:44px; border-radius:10px; border:1px solid var(--btn-border); background:var(--panel); }
+.nav-item { min-height:44px; border-radius:10px; }
+/* Filters of a list: pills, the chosen one filled. */
+.lt-chip { min-height:36px; padding:0 14px; border-radius:999px; background:transparent; border:1px solid var(--btn-border); color:var(--text); font-size:.8125rem; font-weight:500; }
+.lt-chip b { min-width:0; padding:0; background:none; color:inherit; opacity:.75; font-size:inherit; font-weight:inherit; }
+.lt-chip b::before { content:"· "; }
+.lt-chip.active, body.light .lt-chip.active { background:var(--text); border-color:var(--text); color:var(--bg); font-weight:600; }
+.lt-chip.active b { background:none; color:inherit; }
+/* Phones: the bar at the bottom shows the open section as a pill behind its icon. */
+@media (max-width:900px) {
+  .bottom-nav { background:var(--soft); }
+  .bottom-item, .bottom-item.active { background:transparent; }
+  .bottom-item.active { color:var(--text); font-weight:700; }
+  .bottom-item .nav-icon { box-sizing:content-box; padding:3px 12px; border-radius:14px; }
+  .bottom-item.active .nav-icon { background:var(--accent-soft); color:var(--action); }
+}
+/* Phones: a round « + » above the bar for what one creates on the page. */
+.fab-new { display:none; }
+@media (max-width:900px) {
+  .fab-new:not([hidden]) {
+    position:fixed; right:16px; bottom:calc(86px + env(safe-area-inset-bottom)); z-index:31;
+    display:grid; place-items:center; width:56px; height:56px; padding:0; border:0; border-radius:50%;
+    background:var(--action); color:var(--on-action); box-shadow:0 8px 24px rgba(0,0,0,.45); cursor:pointer;
+  }
+  .fab-new .ui-icon { width:24px; height:24px; }
+  .toast { bottom:calc(150px + env(safe-area-inset-bottom)); }
+}

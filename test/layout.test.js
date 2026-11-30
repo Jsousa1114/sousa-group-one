@@ -108,6 +108,6 @@ test("one's home page: its blocks in one's order, hidden ones, half or whole wid
 });
 
 test("what is stored for the home page is kept within bounds", () => {
-  assert.deepEqual(cleanHome({ order: ["quick", "quick", "<b>", "today"], hidden: "x", size: { quick: "half", "bad id": "wide", todo: "huge" } }), { order: ["quick", "today"], hidden: [], size: { quick: "half" } });
+  assert.deepEqual(cleanHome({ order: ["quick", "quick", "<b>", "today"], hidden: "x", size: { quick: "half", quotes: "large", today: "small", "bad id": "wide", todo: "huge" } }), { order: ["quick", "today"], hidden: [], size: { quick: "half", quotes: "large", today: "small" } });
   assert.throws(() => cleanHome(null));
 });

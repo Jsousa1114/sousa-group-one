@@ -60,7 +60,7 @@ function cleanHome(input) {
   if (!input || typeof input !== "object") D.fail("Accueil invalide.");
   const size = {};
   for (const [id, v] of Object.entries(input.size && typeof input.size === "object" ? input.size : {}).slice(0, 20))
-    if (ID.test(id) && (v === "half" || v === "wide")) size[id] = v;
+    if (ID.test(id) && ["wide", "large", "half", "small"].includes(v)) size[id] = v;
   return { order: ids(input.order, 20), hidden: ids(input.hidden, 20), size };
 }
 const isGroupAdmin = (u) => u.role === "admin" && u.company === "group";
