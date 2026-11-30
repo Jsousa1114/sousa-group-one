@@ -91,7 +91,7 @@ test("search, status filter and sorts by amount, date and name", async () => {
   assert.ok(!d.querySelectorAll("thead th")[5].classList.contains("lt-sortable"));
 });
 
-test("the choice is kept when the page draws the list again; short lists are left alone", () => {
+test("the choice is kept when the page draws the list again; when the tools appear", () => {
   const dom = page(),
     d = dom.window.document,
     content = d.getElementById("content");
@@ -105,11 +105,23 @@ test("the choice is kept when the page draws the list again; short lists are lef
   // Enhancing twice does nothing more.
   dom.window.SGOListTools.enhance(content, "invoices");
   assert.equal(d.querySelectorAll(".lt-bar").length, 1);
-  // Five rows: no tools.
-  content.innerHTML = invoicesTable(5);
+  // A list page: the tools from 2 rows, most recent first.
+  content.innerHTML = invoicesTable(3);
+  dom.window.SGOListTools.enhance(content, "payments");
+  assert.ok(d.querySelector(".lt-bar"));
+  assert.equal(shown(d)[0], "F-2026-0003");
+  // One row: nothing to sort.
+  content.innerHTML = invoicesTable(1);
   dom.window.SGOListTools.enhance(content, "payments");
   assert.equal(d.querySelector(".lt-bar"), null);
+  // Another page (a report): only long tables; never on the home page.
+  content.innerHTML = invoicesTable(5);
+  dom.window.SGOListTools.enhance(content, "reports");
+  assert.equal(d.querySelector(".lt-bar"), null);
   assert.equal(shown(d).length, 5);
+  content.innerHTML = invoicesTable(30);
+  dom.window.SGOListTools.enhance(content, "dashboard");
+  assert.equal(d.querySelector(".lt-bar"), null);
   // A list of a page not in insertion order keeps its order by default.
   content.innerHTML = invoicesTable(12);
   dom.window.SGOListTools.enhance(content, "audit");
