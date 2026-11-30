@@ -441,29 +441,23 @@
 
   async function dashboardEnhance(){
     if(core()?.getPage?.()!=="dashboard") return;
+    // Only a client's home gets these blocks; the team's home is made of its own blocks.
+    if(profile().role!=="client") return;
     const content=document.getElementById("content"); if(!content||content.querySelector(".p1-dashboard-extra")) return;
     try{
-      const out=await api("dashboard"), prefs=out.preferences||{};
+      const out=await api("dashboard");
       if(content.querySelector(".p1-dashboard-extra")||core()?.getPage?.()!=="dashboard") return;
-      const planning=prefs.showPlanning===false?"":`<article class="card"><h3>Prochaines interventions</h3><div class="p1-list">${(out.planning||[]).map(x=>`<div><span><b>${esc(projects().find(p=>String(p.id)===String(x.project))?.title||x.project)}</b><small>${date(x.date)} · ${esc(x.start)}–${esc(x.end)}${x.employeeName?` · ${esc(x.employeeName)}`:""}</small></span></div>`).join("")||"<p>Aucune intervention planifiée.</p>"}</div></article>`;
-      const changeOrders = profile().role==="client" && (out.clientActions?.changeOrders||[]).length
+      const changeOrders = (out.clientActions?.changeOrders||[]).length
         ? `<article class="card"><h3>Plus-values à valider</h3><div class="p1-list">${out.clientActions.changeOrders.map(x=>`<div><span><b>${esc(x.title)} · ${money(x.amount)}</b><small>${esc(x.description||"")}</small></span>${btn("Signer et approuver","client-change-approve",`data-id="${esc(x.id)}" data-project="${esc(x.project_id)}"`,"primary")}</div>`).join("")}</div></article>`
         : "";
-      const workToSign = profile().role==="client"
-        ? (out.clientActions?.workOrders||[]).filter(x=>!x.customer_signature)
-        : [];
+      const workToSign = (out.clientActions?.workOrders||[]).filter(x=>!x.customer_signature);
       const signatures = workToSign.length
         ? `<article class="card"><h3>Bons de travail à signer</h3><div class="p1-list">${workToSign.map(x=>`<div><span><b>${esc(x.title)}</b><small>${esc(x.description||"")} · ${date(x.scheduled_at)}</small></span>${btn("Signer","client-work-sign",`data-id="${esc(x.id)}"`,"primary")}</div>`).join("")}</div></article>`
         : "";
       // A client's home: only what concerns them (visits planned, things to sign), no settings.
-      if(profile().role==="client"){
-        const visits=(out.planning||[]).length?`<article class="card"><h3>Prochains passages</h3><div class="p1-list">${out.planning.map(x=>`<div><span><b>${esc(projects().find(p=>String(p.id)===String(x.project))?.title||x.project)}</b><small>${date(x.date)} · ${esc(x.start)}–${esc(x.end)}${x.employeeName?` · ${esc(x.employeeName)}`:""}</small></span></div>`).join("")}</div></article>`:"";
-        const blocks=visits+changeOrders+signatures;
-        if(blocks)(document.getElementById("homeMore")||content).insertAdjacentHTML("beforeend",`<section class="p1-dashboard-extra cs-extra"><div class="p1-dashboard-grid">${blocks}</div></section>`);
-        return;
-      }
-      // On the home page, below « À faire » and the numbers.
-      (document.getElementById("homeMore")||content).insertAdjacentHTML(document.getElementById("homeMore")?"beforeend":"afterbegin",`<section class="p1-dashboard-extra ${prefs.compact?"compact":""}"><div class="p1-dashboard-head"><span>Mon tableau de bord</span>${btn("Personnaliser","dashboard-settings")}</div><div class="p1-dashboard-grid"><article class="card"><h3>Notifications</h3><b class="p1-big">${esc(out.kpis?.unread||0)}</b><small>${Number(out.kpis?.unread||0)>1?"non lues":"non lue"}</small></article>${planning}${changeOrders}${signatures}</div></section>`);
+      const visits=(out.planning||[]).length?`<article class="card"><h3>Prochains passages</h3><div class="p1-list">${out.planning.map(x=>`<div><span><b>${esc(projects().find(p=>String(p.id)===String(x.project))?.title||x.project)}</b><small>${date(x.date)} · ${esc(x.start)}–${esc(x.end)}${x.employeeName?` · ${esc(x.employeeName)}`:""}</small></span></div>`).join("")}</div></article>`:"";
+      const blocks=visits+changeOrders+signatures;
+      if(blocks)(document.getElementById("homeMore")||content).insertAdjacentHTML("beforeend",`<section class="p1-dashboard-extra cs-extra"><div class="p1-dashboard-grid">${blocks}</div></section>`);
     }catch{}
   }
 

@@ -1447,7 +1447,7 @@ const HOME_BLOCKS = [
   { id: "clock", label: "Mon pointage", size: "half", when: () => profile.role === "employee" && !!profile.employee_id },
   { id: "projects", label: "Chantiers en cours", size: "wide", when: () => pageAvailable("projects") },
   { id: "quotes", label: "Devis récents", size: "wide", when: () => pageAvailable("quotes") && can(fin) },
-  { id: "more", label: "Point du jour et prochaines interventions", size: "wide" },
+  { id: "more", label: "Point du jour", size: "wide" },
 ];
 // The blocks this person may have, in their order, with their width; hidden ones are marked.
 function homeBlocks(home = uiLayout.home) {
