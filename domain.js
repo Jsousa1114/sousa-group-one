@@ -1043,9 +1043,11 @@ function applyCommand(
       // Access first (name, then company), then the e-mails and numbers.
       const name = text(p.name, "Nom"),
         clientCompany = company(d, u, p.company);
+      // A prospect (e.g. someone a quote was dictated for) may have no e-mail nor locality yet.
+      const prospect = p.status === "Prospect";
       let contacts;
       try {
-        contacts = Contacts.normalize(p);
+        contacts = Contacts.normalize(p, null, { requireEmail: !prospect });
       } catch (e) {
         fail(e.message);
       }
@@ -1054,7 +1056,7 @@ function applyCommand(
         name,
         company: clientCompany,
         ...contacts,
-        city: text(p.city, "Ville"),
+        city: text(p.city, "Ville", 200, prospect),
         street: text(p.street, "Rue", 200, true),
         buildingNumber: text(p.buildingNumber, "Numéro", 20, true),
         zip: text(p.zip, "Code postal", 20, true),
@@ -1062,7 +1064,7 @@ function applyCommand(
         type: text(p.type, "Type", 80, true),
         notes: text(p.notes, "Remarques", 2000, true),
         sites: [],
-        status: "Actif",
+        status: prospect ? "Prospect" : "Actif",
       };
       try {
         r.sites = p.sites === undefined ? [] : Contacts.normalizeSites(p.sites);

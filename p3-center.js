@@ -61,6 +61,10 @@
       .join("");
   }
 
+  // Where the quote being prepared lives: the « Devis rapide » dialog when it is open, else the page.
+  let quoteScope = null;
+  const qel = (id) => (quoteScope?.isConnected ? quoteScope.querySelector("#" + id) : null) || document.getElementById(id);
+  const qall = (selector) => [...(quoteScope?.isConnected ? quoteScope : document).querySelectorAll(selector)];
   function button(label, action, kind = "") {
     return `<button type="button" class="btn ${kind}" data-p3-action="${esc(action)}">${esc(label)}</button>`;
   }
@@ -167,9 +171,25 @@
     return notes.length ? `<small class="p3-price-note">${esc(notes.join(" · "))}</small>` : "";
   }
 
+  // Who the quote is for: the client chosen, the existing client recognised in the dictation or
+  // on the sheet, or a new one (created with the quote, as « Pas encore client »).
+  function clientBlock(payload) {
+    if (payload.clientId) return "";
+    const select = qel("p3QuoteClient");
+    if (payload.clientMatch) {
+      if (select) select.value = payload.clientMatch;
+      const c = (state().clients || []).find((x) => String(x.id) === String(payload.clientMatch));
+      return `<p class="notice qq-client-found">Client reconnu : <b>${esc(c?.name || payload.clientMatch)}</b> (fiche existante). Vous pouvez en choisir un autre plus haut.</p>`;
+    }
+    const g = payload.clientGuess || {};
+    const field = (id, label, value, attrs = "") => `<label>${esc(label)}<input id="${id}" value="${esc(value || "")}" ${attrs}></label>`;
+    return `<fieldset class="qq-new-client"><legend>${g.name ? "Nouveau client" : "Client du devis"}</legend><p class="muted">${
+      g.name ? "Pas encore dans vos clients : il sera créé avec le devis (« Pas encore client »)." : "Choisissez le client plus haut, ou indiquez-le ici : il sera créé avec le devis."
+    }</p><div class="form-grid">${field("qqNewName", "Nom", g.name, 'maxlength="160"')}${field("qqNewStreet", "Rue", g.street, 'maxlength="200"')}${field("qqNewNumber", "Numéro", g.buildingNumber, 'maxlength="20"')}${field("qqNewZip", "Code postal", g.zip, 'maxlength="20" inputmode="numeric"')}${field("qqNewCity", "Ville", g.city, 'maxlength="100"')}${field("qqNewPhone", "Téléphone", g.phone, 'type="tel" maxlength="40"')}${field("qqNewEmail", "E-mail", g.email, 'type="email" maxlength="200"')}</div></fieldset>`;
+  }
   function renderQuoteResult(payload) {
     lastQuote = payload;
-    const target = document.getElementById("p3QuoteResult");
+    const target = qel("p3QuoteResult");
     if (!target) return;
     const draft = payload?.draft || {};
     const questions = draft.questions || [];
@@ -177,6 +197,8 @@
     target.innerHTML = `
       <article class="card">
         <div class="ops-card-head"><div><h3>Brouillon proposé</h3><p>${esc(payload.mode === "ai" ? "Préparé par l’IA : relisez chaque ligne. Les prix ne viennent que de votre demande ou de vos anciens devis." : "Préparé localement. Complétez les prix avant création.")}</p></div>${badge(payload.mode === "ai" ? "IA" : "Local", true)}</div>
+        ${clientBlock(payload)}
+        ${payload.transcript ? `<details class="qq-read" open><summary>Ce que j’ai lu sur votre feuille</summary><p class="preserve-lines">${esc(payload.transcript)}</p><small class="muted">Vérifiez : seuls les prix lus ici ou dictés sont repris.</small></details>` : ""}
         ${payload.warning ? `<p class="notice">${esc(payload.warning)}</p>` : ""}
         ${questions.length ? `<div class="notice warning"><b>Informations à vérifier avec le client :</b><ul>${questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ul></div>` : ""}
         <div class="form-grid">
@@ -552,7 +574,7 @@
   }
 
   function quoteLinesFromDom() {
-    return [...document.querySelectorAll("#p3QuoteLines tr")].map((row) => {
+    return [...qall("#p3QuoteLines tr")].map((row) => {
       const value = (field) => row.querySelector(`[data-field="${field}"]`)?.value ?? "";
       return {
         description: value("description"),
@@ -575,6 +597,153 @@
     if (markup >= 0 && markup <= 1000) out.markup = markup;
     return out;
   }
+
+  // ----- « Devis rapide »: dictated, from a photo of a sheet written by hand, or typed -----
+  let quickPhotos = [];
+  function quickQuoteModal() {
+    if (!canFinance()) return core().toast("Accès devis non autorisé.");
+    ensureStatus().then(() => {
+      quickPhotos = [];
+      const d = defaults();
+      const canListen = !!(window.SpeechRecognition || window.webkitSpeechRecognition) || (!!aiStatus?.transcriptionConfigured && !!window.MediaRecorder);
+      const canRead = aiReady();
+      core().modal(
+        "Devis rapide",
+        `<div class="qq" id="qqRoot">
+          <p class="muted">Dictez les travaux ou prenez en photo votre feuille : l’assistant prépare le devis. Vous relisez tout avant de le créer.</p>
+          <div class="form-grid">
+            <label>Entreprise<select id="p3QuoteCompany">${companyOptions(d.company)}</select></label>
+            <label>Client<select id="p3QuoteClient"><option value="">${canRead ? "Dans ma dictée ou sur la feuille" : "— Choisir —"}</option>${clientOptions("")}</select></label>
+          </div>
+          <div class="qq-modes">
+            <button type="button" class="qq-mode" data-p3-action="qq-dictate" ${canListen ? "" : "disabled"}>${ic("mic")}<b>Dicter</b><small>${canListen ? "Parlez, le texte s’écrit" : "Pas disponible dans ce navigateur"}</small></button>
+            <label class="qq-mode ${canRead ? "" : "is-off"}">${ic("camera")}<b>Photo de la feuille</b><small>${canRead ? "Prenez ou choisissez une photo" : "Demande l’assistant IA"}</small><input id="qqPhoto" type="file" accept="image/*" capture="environment" multiple ${canRead ? "" : "disabled"}></label>
+          </div>
+          <p id="qqListening" class="qq-listening" hidden><span class="qq-dot"></span>Je vous écoute… touchez « Dicter » pour arrêter.</p>
+          <div id="qqPhotos" class="qq-photos"></div>
+          <label class="qq-brief">Travaux à chiffrer<textarea id="p3QuoteBrief" rows="5" placeholder="Ex. Devis pour Mme Rossi, chemin des Vignes 5 à Pully : poser 3 prises T13 à 85 francs, tirer 15 m de câble."></textarea></label>
+          <details class="qq-more"><summary>Options (objet, TVA, langue)</summary><div class="form-grid">
+            <label>Objet<input id="p3QuoteRequestedTitle" maxlength="200" placeholder="Ex. Prises du salon"></label>
+            <label>TVA %<input id="p3QuoteVat" type="number" min="0" max="100" step="0.1" value="8.1"></label>
+            <label>Langue du devis<select id="p3QuoteLanguage">${LANGUAGE_OPTIONS}</select></label>
+          </div></details>
+          <input type="hidden" id="p3QuoteProject" value="">
+          <div class="form-actions"><button type="button" class="btn primary" data-p3-action="quote-draft">${ic("sparkle")}<span>Préparer le devis</span></button></div>
+          <div id="p3QuoteResult"></div>
+        </div>`,
+      );
+      quoteScope = document.getElementById("qqRoot");
+      filterQuickClients();
+    });
+  }
+  // The clients of the chosen company only.
+  function filterQuickClients() {
+    const company = qel("p3QuoteCompany")?.value || "";
+    const select = qel("p3QuoteClient");
+    if (!select) return;
+    for (const o of [...select.options].slice(1)) o.hidden = !!company && !!o.dataset.company && o.dataset.company !== company;
+    if (select.selectedOptions[0]?.hidden) select.value = "";
+  }
+  function renderQuickPhotos() {
+    const box = qel("qqPhotos");
+    if (!box) return;
+    box.innerHTML = quickPhotos
+      .map((src, i) => `<figure class="qq-photo"><img src="${src}" alt="Photo ${i + 1} de la feuille"><button type="button" class="qq-photo-remove" data-p3-action="qq-photo-remove" data-index="${i}" aria-label="Retirer la photo ${i + 1}">×</button></figure>`)
+      .join("");
+  }
+  async function addQuickPhotos(files) {
+    for (const file of files) {
+      if (quickPhotos.length >= 4) {
+        core().toast("4 photos au maximum.");
+        break;
+      }
+      try {
+        quickPhotos.push(await readImage(file, 1800));
+      } catch (error) {
+        core().toast(error.message);
+      }
+    }
+    renderQuickPhotos();
+  }
+  // Listening: the browser's dictation when it has one, else a recording transcribed by the server.
+  let recorder = null;
+  function stopListening() {
+    if (recognition) {
+      recognition.stop();
+      recognition = null;
+    }
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+  }
+  function setListening(on) {
+    const note = qel("qqListening");
+    if (note) note.hidden = !on;
+    qel("qqRoot")?.querySelector('[data-p3-action="qq-dictate"]')?.classList.toggle("is-on", on);
+  }
+  async function toggleListening() {
+    if (recognition || (recorder && recorder.state !== "inactive")) return stopListening();
+    const target = qel("p3QuoteBrief");
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      recognition = new SpeechRecognition();
+      recognition.lang = "fr-CH";
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      let finalText = target?.value ? target.value.trim() + " " : "";
+      recognition.onresult = (event) => {
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const text = event.results[i][0]?.transcript || "";
+          if (event.results[i].isFinal) finalText += text.trim() + " ";
+          else interim += text;
+        }
+        if (target) target.value = (finalText + interim).trim();
+      };
+      recognition.onerror = (event) => {
+        if (event?.error === "not-allowed") core().toast("Autorisez le micro pour dicter.");
+      };
+      recognition.onend = () => {
+        recognition = null;
+        setListening(false);
+      };
+      recognition.start();
+      setListening(true);
+      return;
+    }
+    if (!aiStatus?.transcriptionConfigured || !window.MediaRecorder) return core().toast("La dictée n’est pas disponible dans ce navigateur : écrivez les travaux.");
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      return core().toast("Autorisez le micro pour dicter.");
+    }
+    const chunks = [];
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    recorder.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      setListening(false);
+      const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+      recorder = null;
+      if (blob.size > 5 * 1024 * 1024) return core().toast("Enregistrement trop long : dictez en plusieurs fois.");
+      try {
+        core().toast("Transcription…");
+        const out = await api("transcribe", { audioDataUrl: await readFile(blob) });
+        const field = qel("p3QuoteBrief");
+        if (field) field.value = [field.value.trim(), out.text || ""].filter(Boolean).join("\n");
+      } catch (error) {
+        core().toast(error.message);
+      }
+    };
+    recorder.start();
+    setListening(true);
+  }
+  document.addEventListener("change", (event) => {
+    if (event.target?.id === "qqPhoto") {
+      addQuickPhotos([...(event.target.files || [])]);
+      event.target.value = "";
+    }
+    if (event.target?.id === "p3QuoteCompany" && event.target.closest("#qqRoot")) filterQuickClients();
+  });
 
   function startDictation() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -619,8 +788,8 @@
 
   // Keep the quote form consistent: a client belongs to one company.
   document.addEventListener("change", (event) => {
-    const companySelect = document.getElementById("p3QuoteCompany"),
-      clientSelect = document.getElementById("p3QuoteClient");
+    const companySelect = qel("p3QuoteCompany"),
+      clientSelect = qel("p3QuoteClient");
     if (!companySelect || !clientSelect) return;
     if (event.target === clientSelect) {
       const company = clientSelect.selectedOptions[0]?.dataset.company || "";
@@ -649,21 +818,36 @@
         target.innerHTML = richText(out.answer || "Aucune réponse.");
       } else if (action === "quote-draft") {
         if (!canFinance()) return core().toast("Accès devis non autorisé.");
-        const out = await api("quote-draft", {
-          company: document.getElementById("p3QuoteCompany")?.value || "",
-          clientId: document.getElementById("p3QuoteClient")?.value || "",
-          projectId: document.getElementById("p3QuoteProject")?.value || "",
-          title: document.getElementById("p3QuoteRequestedTitle")?.value || "",
-          brief: document.getElementById("p3QuoteBrief")?.value || "",
-          vatRate: Number(document.getElementById("p3QuoteVat")?.value || 0),
-          language: document.getElementById("p3QuoteLanguage")?.value || "fr",
-        });
-        renderQuoteResult(out);
+        quoteScope = buttonNode.closest("#modalBody");
+        const quick = !!quoteScope;
+        stopListening();
+        const brief = qel("p3QuoteBrief")?.value || "";
+        if (quick && !brief.trim() && !quickPhotos.length) return core().toast("Dictez ou écrivez les travaux, ou ajoutez une photo de votre feuille.");
+        const label = buttonNode.textContent;
+        buttonNode.disabled = true;
+        buttonNode.textContent = quick && quickPhotos.length ? "Lecture de la feuille…" : "Préparation du devis…";
+        try {
+          const out = await api("quote-draft", {
+            company: qel("p3QuoteCompany")?.value || "",
+            clientId: qel("p3QuoteClient")?.value || "",
+            projectId: qel("p3QuoteProject")?.value || "",
+            title: qel("p3QuoteRequestedTitle")?.value || "",
+            brief,
+            vatRate: Number(qel("p3QuoteVat")?.value || 0),
+            language: qel("p3QuoteLanguage")?.value || "fr",
+            ...(quick && quickPhotos.length ? { images: quickPhotos } : {}),
+          });
+          renderQuoteResult(out);
+          qel("p3QuoteResult")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+        } finally {
+          buttonNode.disabled = false;
+          buttonNode.textContent = label;
+        }
       } else if (action === "apply-margin") {
-        const margin = Number(document.getElementById("p3QuoteMargin")?.value);
+        const margin = Number(qel("p3QuoteMargin")?.value);
         if (!Number.isFinite(margin) || margin < 0) return core().toast("Indiquez une marge valide.");
         let filled = 0;
-        for (const row of document.querySelectorAll("#p3QuoteLines tr[data-purchase]")) {
+        for (const row of qall("#p3QuoteLines tr[data-purchase]")) {
           const price = row.querySelector('[data-field="unitPrice"]');
           if (Number(price.value) > 0) continue;
           price.value = (Math.round(Number(row.dataset.purchase) * (1 + margin / 100) * 20) / 20).toFixed(2);
@@ -675,27 +859,52 @@
         const lines = quoteLinesFromDom();
         if (!lines.length || lines.some((line) => !(line.unitPrice > 0)))
           return core().toast("Complétez tous les prix unitaires avant de créer le devis.");
-        await core().mutate(
-          "create",
-          {
-            company: document.getElementById("p3QuoteCompany")?.value || lastQuote.company,
-            clientId: document.getElementById("p3QuoteClient")?.value || lastQuote.clientId,
-            project: document.getElementById("p3QuoteProject")?.value || "",
-            title: document.getElementById("p3QuoteTitle")?.value || "Devis assisté",
-            lines,
-            language: lastQuote.language || "fr",
-            message: document.getElementById("p3QuoteMessage")?.value || "",
-            terms: document.getElementById("p3QuoteTerms")?.value || "",
-            scope: document.getElementById("p3QuoteScope")?.value || "",
-            exclusions: document.getElementById("p3QuoteExclusions")?.value || "",
-            paymentNote: "",
-            depositPercent: Number(document.getElementById("p3QuoteDeposit")?.value || 0),
-            signature: true,
-            date: today(),
-            valid: plusDays(30),
-          },
-          "quotes",
-        );
+        const company = qel("p3QuoteCompany")?.value || lastQuote.company;
+        let clientId = qel("p3QuoteClient")?.value || lastQuote.clientId || lastQuote.clientMatch || "";
+        // Everything is read now: creating the client first closes the dialog.
+        const quotePayload = {
+          company,
+          project: qel("p3QuoteProject")?.value || "",
+          title: qel("p3QuoteTitle")?.value || "Devis assisté",
+          lines,
+          language: lastQuote.language || "fr",
+          message: qel("p3QuoteMessage")?.value || "",
+          terms: qel("p3QuoteTerms")?.value || "",
+          scope: qel("p3QuoteScope")?.value || "",
+          exclusions: qel("p3QuoteExclusions")?.value || "",
+          paymentNote: "",
+          depositPercent: Number(qel("p3QuoteDeposit")?.value || 0),
+          signature: true,
+          date: today(),
+          valid: plusDays(30),
+        };
+        if (!clientId) {
+          const name = qel("qqNewName")?.value.trim();
+          if (!name) return core().toast("Choisissez le client du devis, ou indiquez son nom.");
+          const v = (id) => qel(id)?.value.trim() || "";
+          const created = await core().mutate(
+            "create",
+            { company, name, status: "Prospect", street: v("qqNewStreet"), buildingNumber: v("qqNewNumber"), zip: v("qqNewZip"), city: v("qqNewCity"), country: "CH", phone: v("qqNewPhone"), email: v("qqNewEmail") },
+            "clients",
+          );
+          if (!created?.id) return;
+          clientId = created.id;
+        }
+        const quote = await core().mutate("create", { ...quotePayload, clientId }, "quotes");
+        // The new quote, to read it once more and issue it.
+        if (quote?.id) {
+          quoteScope = null;
+          quickPhotos = [];
+          core().documentModal?.("quotes", quote.id);
+          core().toast("Devis créé en brouillon : relisez-le, puis « Émettre ».");
+        }
+      } else if (action === "quick-quote") {
+        quickQuoteModal();
+      } else if (action === "qq-dictate") {
+        toggleListening(buttonNode);
+      } else if (action === "qq-photo-remove") {
+        quickPhotos.splice(Number(buttonNode.dataset.index), 1);
+        renderQuickPhotos();
       } else if (action === "ocr") {
         const files = [...(document.getElementById("p3OcrFile")?.files || [])];
         if (!files.length) return core().toast("Choisissez une photo, plusieurs photos ou un PDF.");
@@ -1929,5 +2138,5 @@
     }
   });
 
-  window.SGOP3Center = { render, openTool, openPanel, closePanel, afterRender };
+  window.SGOP3Center = { render, openTool, openPanel, closePanel, afterRender, quickQuote: quickQuoteModal };
 })();

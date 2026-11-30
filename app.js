@@ -1186,6 +1186,7 @@ function dashboard() {
     if (has("messages")) action("messages", "Écrire un message", 'data-shortcut="messages"');
   } else {
     if (can(fin)) action("quotes", "Nouveau devis", 'data-action="new" data-id="quotes"');
+    if (can(fin)) action("quotes", "Devis par la voix ou photo", 'data-p3-action="quick-quote"');
     if (can(fin)) action("invoices", "Nouvelle facture", 'data-action="new" data-id="invoices"');
     if (can(ops)) action("projects", "Nouveau chantier", 'data-action="new" data-id="projects"');
     if (can(ops) && window.SGORepair) action("repair", "Dépannage", 'data-repair-action="new"');
@@ -1513,6 +1514,7 @@ function financeView(k) {
       can(fin)
         ? btn("Créer", "new", k, "primary") +
             " " +
+            (quote ? `<button type="button" class="btn secondary qq-open" data-p3-action="quick-quote" data-keep-visible>${uiIcon("mic")}<span>Devis par la voix ou photo</span></button> ` : "") +
             (quote && hasTrade("demenagement") ? `<button type="button" class="btn primary" data-moving-action="open">Devis déménagement</button> ` : "") +
             btn("Exporter CSV", "export", k) +
             " " +
