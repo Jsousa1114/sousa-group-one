@@ -176,3 +176,40 @@ test("solar: steps per installation, custom step, waiting reminders, client sees
   assert.ok(!todo.some((t) => t.tab === "oibt"), "nothing left to do for OIBT after the calls and controls");
   assert.deepEqual((await call("trade/todo", "client")).data.items, []);
 });
+
+test("OIBT: a repair or a small intervention needs no safety report, and nothing reminds of it; the choice can be changed", async () => {
+  const row = (await db.query("SELECT data FROM app_state WHERE id=1")).rows[0].data;
+  const done = (id, extra) => ({ id, company: "electricite", clientId: "c1", title: id, address: "Rue du Lac 4, 1000 Lausanne", status: "Terminé", completedAt: iso(-1) + "T10:00:00Z", team: [], ...extra });
+  row.projects.push(done("SE-R", { kind: "repair", title: "Dépannage prise" }), done("SE-S", { securityReport: "not-needed", title: "Changer une lampe" }), done("SE-C", { title: "Nouveau tableau" }));
+  await db.query("UPDATE app_state SET data=$1 WHERE id=1", [JSON.stringify(row)]);
+  const ids = (list) => list.map((p) => p.id).sort();
+  let list = (await call("trade/oibt", "manager")).data;
+  assert.deepEqual(ids(list.missingReports), ["SE-C"], "only the real job asks for a report");
+  assert.deepEqual(ids(list.notNeeded), ["SE-R", "SE-S"]);
+  assert.equal(list.counts.missingReports, 1);
+  const todo = (await call("trade/todo", "manager")).data.items.find((x) => /rapport/.test(x.text));
+  assert.match(todo.text, /^1 rapport de sécurité/);
+  const sheet = (await call("trade/oibt/report/SE-R", "manager")).data;
+  assert.deepEqual({ needed: sheet.needed, choice: sheet.choice, repair: sheet.repair }, { needed: false, choice: "", repair: true });
+  // Changed per job: the new board needs none after all; the repair needs one.
+  const command = async (who, payload) => {
+    const revision = (await call("state", who)).data.revision;
+    return call("state/command", who, { action: "project.securityReport", payload, revision, requestId: require("node:crypto").randomUUID() });
+  };
+  const first = await command("manager", { id: "SE-C", value: "not-needed" });
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  assert.equal((await command("manager", { id: "SE-R", value: "needed" })).status, 200);
+  list = (await call("trade/oibt", "manager")).data;
+  assert.deepEqual(ids(list.missingReports), ["SE-R"]);
+  assert.deepEqual(ids(list.notNeeded), ["SE-C", "SE-S"]);
+  // Back to the usual rule; a wrong value and an accountant are refused.
+  assert.equal((await command("manager", { id: "SE-R", value: "" })).status, 200);
+  assert.deepEqual(ids((await call("trade/oibt", "manager")).data.missingReports), []);
+  assert.equal((await command("manager", { id: "SE-C", value: "peut-être" })).status, 400);
+  assert.equal((await command("accounting", { id: "SE-C", value: "needed" })).status, 403);
+  // A job created as « not needed ».
+  const revision = (await call("state", "manager")).data.revision;
+  const created = await call("state/command", "manager", { action: "create", collection: "projects", payload: { company: "electricite", clientId: "c1", title: "Prise extérieure", address: "Rue du Lac 4", start: iso(0), end: iso(0), budget: 350, securityReport: "not-needed" }, revision, requestId: require("node:crypto").randomUUID() });
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  assert.equal(created.data.result.securityReport, "not-needed");
+});

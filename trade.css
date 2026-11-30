@@ -183,3 +183,14 @@ body:not(.light) .profit-warnings { background:#3e2e12; color:#f5cf8f; }
 .profit-rate span { display:grid; }
 .profit-rate small { color:var(--muted); }
 .profit-rate input { width:140px; }
+
+/* Safety report (OIBT): needed or not, per job */
+.trade-need { display:inline-flex; margin:4px 0 8px; padding:3px; border:1px solid var(--border); border-radius:12px; background:var(--panel2); }
+.trade-need-opt { min-height:38px; padding:6px 14px; border:0; border-radius:9px; background:none; color:var(--muted); font:inherit; font-weight:600; cursor:pointer; }
+.trade-need-opt.active { background:var(--panel); color:var(--text); box-shadow:0 1px 3px #0002; }
+.trade-need-opt:focus-visible { outline:2px solid var(--action); outline-offset:1px; }
+.trade-skipped { margin:12px 0; }
+.trade-skipped > summary { cursor:pointer; font-weight:600; min-height:32px; display:flex; align-items:center; }
+.trade-skipped[open] > summary { margin-bottom:8px; }
+.sr-choice[hidden] { display:none; }
+.sr-choice p.muted { margin:4px 0 0; font-size:.88rem; }

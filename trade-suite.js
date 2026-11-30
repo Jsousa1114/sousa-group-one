@@ -49,21 +49,34 @@
   let oibt = null;
   async function oibtView() {
     oibt = await core().api("trade/oibt");
-    const { installations, missingReports, counts, canWrite } = oibt;
+    const { installations, missingReports, notNeeded = [], counts, canWrite } = oibt;
     const list = installations.filter((x) => (filter === "todo" ? ["late", "soon", "unknown"].includes(x.state) : filter === "late" ? x.state === "late" : true));
     const chip = (id, label, n) => `<button type="button" class="trade-chip ${filter === id ? "active" : ""}" data-oibt-filter="${id}">${esc(label)}${n != null ? ` <b>${n}</b>` : ""}</button>`;
     const reports = missingReports.length
       ? `<section class="card trade-card"><h3>Rapports de sécurité à enregistrer</h3><p class="muted">Chantiers d’électricité terminés sans rapport de sécurité (RS) enregistré. En l’enregistrant, l’application calcule la date du prochain contrôle.</p><ul class="trade-list">${missingReports
           .map(
             (p) =>
-              `<li class="trade-item"><div class="trade-what"><b>${esc(p.title)}</b><span>${esc(p.clientName)}${p.address ? " · " + esc(p.address) : ""}</span>${p.completedAt ? `<small>Terminé le ${day(p.completedAt)}</small>` : ""}</div><div class="trade-actions">${canWrite ? `<button type="button" class="btn primary" data-oibt-report="${esc(p.id)}">Enregistrer le RS</button>` : ""}</div></li>`,
+              `<li class="trade-item"><div class="trade-what"><b>${esc(p.title)}</b><span>${esc(p.clientName)}${p.address ? " · " + esc(p.address) : ""}</span>${p.completedAt ? `<small>Terminé le ${day(p.completedAt)}</small>` : ""}</div><div class="trade-actions">${
+                canWrite ? `<button type="button" class="btn primary" data-oibt-report="${esc(p.id)}">Enregistrer le RS</button><button type="button" class="btn secondary" data-oibt-need="not-needed" data-project="${esc(p.id)}">Pas nécessaire</button>` : ""
+              }</div></li>`,
           )
           .join("")}</ul></section>`
+      : "";
+    // Repairs and small interventions without a report: no reminder, but the choice can be undone.
+    const skipped = notNeeded.length
+      ? `<details class="card trade-card trade-skipped"><summary>Sans rapport de sécurité : ${notNeeded.length} dépannage${notNeeded.length > 1 ? "s" : ""} ou petite${notNeeded.length > 1 ? "s" : ""} intervention${notNeeded.length > 1 ? "s" : ""}</summary><p class="muted">Aucun rappel pour ceux-ci. Si l’un d’eux demande quand même un RS, touchez « Rapport nécessaire ».</p><ul class="trade-list">${notNeeded
+          .map(
+            (p) =>
+              `<li class="trade-item"><div class="trade-what"><b>${esc(p.title)}</b><span>${esc(p.clientName)}${p.address ? " · " + esc(p.address) : ""}</span>${p.completedAt ? `<small>Terminé le ${day(p.completedAt)}</small>` : ""}</div><div class="trade-actions">${
+                canWrite ? `<button type="button" class="btn secondary" data-oibt-need="needed" data-project="${esc(p.id)}">Rapport nécessaire</button>` : ""
+              }</div></li>`,
+          )
+          .join("")}</ul></details>`
       : "";
     const rows = list.length
       ? `<ul class="trade-list">${list.map(installationHtml).join("")}</ul>`
       : `<article class="card empty">${icon("check")}<strong>${filter === "all" ? "Aucune installation suivie pour l’instant." : "Rien à faire pour l’instant."}</strong><span>${filter === "all" ? "Ajoutez les installations de vos clients, ou enregistrez le RS d’un chantier terminé." : "Les clients à appeler apparaîtront ici " + kinds.contactMonths + " mois avant l’échéance."}</span></article>`;
-    return `<div class="trade-head"><div><h2>Contrôles périodiques OIBT</h2><p class="muted">Chaque installation doit être contrôlée tous les 1, 3, 5, 10 ou 20 ans selon son type. L’application vous dit qui appeler ${kinds.contactMonths} mois avant l’échéance.</p></div>${canWrite ? '<button type="button" class="btn primary" data-oibt-edit="">Ajouter une installation</button>' : ""}</div>${reports}<div class="trade-filters" role="group" aria-label="Filtrer">${chip("todo", "À faire", counts.late + counts.soon)}${chip("late", "Dépassés", counts.late)}${chip("all", "Toutes", installations.length)}</div>${rows}`;
+    return `<div class="trade-head"><div><h2>Contrôles périodiques OIBT</h2><p class="muted">Chaque installation doit être contrôlée tous les 1, 3, 5, 10 ou 20 ans selon son type. L’application vous dit qui appeler ${kinds.contactMonths} mois avant l’échéance.</p></div>${canWrite ? '<button type="button" class="btn primary" data-oibt-edit="">Ajouter une installation</button>' : ""}</div>${reports}${skipped}<div class="trade-filters" role="group" aria-label="Filtrer">${chip("todo", "À faire", counts.late + counts.soon)}${chip("late", "Dépassés", counts.late)}${chip("all", "Toutes", installations.length)}</div>${rows}`;
   }
   function installationHtml(x) {
     const k = kinds.kinds[x.kind]?.label || "";
@@ -159,6 +172,25 @@
   }
 
 
+  // The safety report of an electrical job: needed or not (a repair or a small intervention does
+  // not need one, and nothing reminds of it), then recorded once the job is finished.
+  function needSwitch(id, needed) {
+    return `<div class="trade-need" role="group" aria-label="Rapport de sécurité nécessaire ?"><button type="button" class="trade-need-opt ${needed ? "active" : ""}" data-oibt-need="needed" data-project="${esc(id)}" aria-pressed="${needed}">Nécessaire</button><button type="button" class="trade-need-opt ${
+      needed ? "" : "active"
+    }" data-oibt-need="not-needed" data-project="${esc(id)}" aria-pressed="${!needed}">Pas nécessaire</button></div>`;
+  }
+  function securityPanel(p, r) {
+    const why = r.needed
+      ? r.report
+        ? ""
+        : r.finished
+          ? "Aucun rapport de sécurité enregistré pour ce chantier."
+          : "Il sera demandé quand le chantier sera terminé."
+      : `${r.repair ? "Dépannage" : "Petite intervention"} : pas de rapport de sécurité, et aucun rappel.`;
+    return `<section class="trade-report"><h4 class="spaced">Rapport de sécurité (OIBT)</h4>${r.canWrite ? needSwitch(p.id, r.needed) : ""}${why ? `<p class="muted">${esc(why)}</p>` : ""}${
+      r.report ? `<p>${icon("check")} RS remis le ${day(r.report.deliveredOn)}.${r.report.installationId ? " Le prochain contrôle est suivi dans « Démarches »." : ""}</p>` : ""
+    }${r.canWrite && (r.report || (r.needed && r.finished)) ? `<button type="button" class="btn ${r.report ? "secondary" : "primary"}" data-oibt-report="${esc(p.id)}" data-title="${esc(p.title)}">${r.report ? "Modifier le RS" : "Enregistrer le RS"}</button>` : ""}</section>`;
+  }
   // Inside the project sheet: solar steps, the safety report of an electrical job, the review request.
   async function projectModal(p) {
     const host = document.querySelector(`[data-trade-project="${CSS.escape(String(p.id))}"]`);
@@ -171,12 +203,7 @@
     const part = (k) => host.querySelector(`[data-part="${k}"]`);
     try {
       if (kind === "solaire") await solarPanel(part("trade"), p.id);
-      else if (kind === "electricite" && ["Terminé", "À facturer"].includes(p.status) && staff) {
-        const r = await core().api("trade/oibt/report/" + encodeURIComponent(p.id));
-        part("trade").innerHTML = `<section class="trade-report"><h4 class="spaced">Rapport de sécurité (OIBT)</h4>${
-          r.report ? `<p>${icon("check")} RS remis le ${day(r.report.deliveredOn)}.${r.report.installationId ? " Le prochain contrôle est suivi dans « Démarches »." : ""}</p>` : `<p class="muted">Aucun rapport de sécurité enregistré pour ce chantier.</p>`
-        }${r.canWrite ? `<button type="button" class="btn ${r.report ? "secondary" : "primary"}" data-oibt-report="${esc(p.id)}" data-title="${esc(p.title)}">${r.report ? "Modifier le RS" : "Enregistrer le RS"}</button>` : ""}</section>`;
-      }
+      else if (kind === "electricite" && staff) part("trade").innerHTML = securityPanel(p, await core().api("trade/oibt/report/" + encodeURIComponent(p.id)));
     } catch (e) {
       part("trade").innerHTML = `<p class="trade-error">${esc(e.message)}</p>`;
     }
@@ -278,6 +305,22 @@
     }
     const edit = e.target.closest?.("[data-oibt-edit]");
     if (edit) return editInstallation(edit.dataset.oibtEdit);
+    const need = e.target.closest?.("[data-oibt-need]");
+    if (need) {
+      need.disabled = true;
+      try {
+        await core().command("project.securityReport", { id: need.dataset.project, value: need.dataset.oibtNeed });
+        core().toast(need.dataset.oibtNeed === "needed" ? "Rapport de sécurité demandé pour ce chantier." : "Pas de rapport de sécurité pour ce chantier : plus de rappel.");
+        todoCache.at = 0;
+        const p = (core().getState().projects || []).find((x) => String(x.id) === String(need.dataset.project));
+        if (p && document.querySelector(`[data-trade-project="${CSS.escape(String(p.id))}"]`)) await projectModal(p);
+        if (document.getElementById("tradeRoot")) reload();
+      } catch (err) {
+        core().toast(err.message);
+        need.disabled = false;
+      }
+      return;
+    }
     const rep = e.target.closest?.("[data-oibt-report]");
     if (rep) return reportForm(rep.dataset.oibtReport, rep.dataset.title || oibt?.missingReports?.find((p) => p.id === rep.dataset.oibtReport)?.title || "");
     const act = e.target.closest?.("[data-oibt-do]");
