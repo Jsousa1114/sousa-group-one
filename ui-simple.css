@@ -776,3 +776,70 @@ table.data-table th.lt-desc::after { content: "↓"; opacity: .9; }
   .lt-chip { flex: none; }
   .lt-footer .lt-more { flex: 1 1 100%; }
 }
+
+/* ----- « Devis rapide »: dictate, photograph the sheet, or type ----- */
+.qq { display: grid; gap: 14px; }
+.qq > p { margin: 0; }
+.qq-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.qq-mode { display: grid; justify-items: center; gap: 4px; padding: 16px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel2); color: var(--text); font: inherit; text-align: center; cursor: pointer; }
+.qq-mode .ui-icon { width: 28px; height: 28px; color: var(--action); }
+.qq-mode b { font-size: 1rem; }
+.qq-mode small { color: var(--muted); }
+.qq-mode:hover { border-color: var(--action); }
+.qq-mode.is-on { border-color: #c0392b; background: color-mix(in srgb, #c0392b 10%, var(--panel)); }
+.qq-mode.is-on .ui-icon { color: #c0392b; }
+.qq-mode[disabled], .qq-mode.is-off { opacity: .55; cursor: not-allowed; }
+.qq-mode input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+label.qq-mode { position: relative; }
+.qq-listening { display: flex; align-items: center; gap: 8px; margin: 0; color: #c0392b; font-weight: 600; }
+.qq-dot { width: 10px; height: 10px; border-radius: 50%; background: #c0392b; animation: qq-pulse 1.2s ease-in-out infinite; }
+@keyframes qq-pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .qq-dot { animation: none; } }
+.qq-photos { display: flex; flex-wrap: wrap; gap: 8px; }
+.qq-photos:empty { display: none; }
+.qq-photo { position: relative; margin: 0; }
+.qq-photo img { display: block; width: 92px; height: 120px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); }
+.qq-photo-remove { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: rgba(15, 23, 42, .72); color: #fff; font-size: 1.1rem; cursor: pointer; }
+.qq-brief { display: grid; gap: 6px; margin: 0; font-weight: 600; }
+.qq-brief textarea { font-weight: 400; }
+#modalBody .qq-more { margin: 0; padding: 0; border: 0; }
+#modalBody .qq-more summary { margin: 0; padding: 6px 0; color: var(--muted); font-weight: 600; }
+.qq .form-actions .btn { display: inline-flex; align-items: center; gap: 8px; }
+.qq .form-actions .btn .ui-icon { width: 18px; height: 18px; }
+#modalBody .qq-read { margin: 0 0 12px; padding: 12px 14px; border: 1px dashed var(--border); border-radius: 12px; }
+#modalBody .qq-read summary { margin: 0 0 6px; font-weight: 700; }
+.qq-read p { margin: 0 0 6px; }
+#modalBody .qq-new-client { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; }
+.qq-new-client legend { padding: 0 6px; font-weight: 700; }
+.qq-new-client p { margin: 0 0 8px; }
+.qq-client-found { margin: 0 0 12px; }
+@media (max-width: 760px) { .qq-mode { padding: 14px 8px; } }
+/* The draft's lines in the dialog: no sideways scrolling; on phones each line is a small card. */
+#qqRoot, #qqRoot .card { min-width: 0; max-width: 100%; }
+#qqRoot .table { overflow-x: auto; max-width: 100%; }
+#qqRoot #p3QuoteLines input { width: 100%; min-width: 0; }
+@media (max-width: 760px) {
+  #qqRoot .table table, #qqRoot .table tbody { display: block; width: 100%; }
+  #qqRoot .table thead { display: none; }
+  #qqRoot #p3QuoteLines tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  #qqRoot #p3QuoteLines td { display: grid; gap: 4px; padding: 0; border: 0; min-width: 0; }
+  #qqRoot #p3QuoteLines td:first-child { grid-column: 1 / -1; }
+  #qqRoot #p3QuoteLines td:nth-child(2)::before { content: "Quantité"; }
+  #qqRoot #p3QuoteLines td:nth-child(3)::before { content: "Unité"; }
+  #qqRoot #p3QuoteLines td:nth-child(4)::before { content: "Prix unitaire"; }
+  #qqRoot #p3QuoteLines td:nth-child(5)::before { content: "TVA %"; }
+  #qqRoot #p3QuoteLines td:nth-child(6)::before { content: "Remise %"; }
+  #qqRoot #p3QuoteLines td::before { color: var(--muted); font-size: .78rem; font-weight: 600; }
+  #qqRoot .form-grid { grid-template-columns: 1fr; }
+}
+.qq { grid-template-columns: minmax(0, 1fr); }
+.qq > *, #qqRoot #p3QuoteResult, #qqRoot #p3QuoteResult > .card { min-width: 0; max-width: 100%; }
+#qqRoot .table table { min-width: 0; }
+/* « Devis par la voix ou photo » on the quotes page: on phones, a full-width button of its own. */
+.section-head > .actions > .qq-open { display: inline-flex; align-items: center; gap: 6px; }
+.section-head > .actions > .qq-open .ui-icon { width: 18px; height: 18px; }
+@media (max-width: 760px) {
+  .section-head > .actions:has(> .qq-open) { flex-wrap: wrap; }
+  .section-head > .actions > .qq-open { flex: 1 1 100%; order: 3; justify-content: center; }
+}
+.qq-listening[hidden] { display: none; }
