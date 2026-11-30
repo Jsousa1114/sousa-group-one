@@ -42,7 +42,8 @@ async function enforceCommandPermission(db, user, body) {
     "salary", "salaryPeriod", "activity", "weeklyHours", "vacation", "entry", "job",
   ].some((key) => Object.prototype.hasOwnProperty.call(payload, key))) permission = "hr.access";
   else if (["time.approve", "planning.delete"].includes(action)) permission = "time.edit";
-  else if (action === "time.add" && user.role !== "employee") permission = "time.edit";
+  else if (["time.add", "time.batch", "time.allowances"].includes(action) && user.role !== "employee") permission = "time.edit";
+  else if (action === "company.allowanceRates") permission = "hr.access";
   else if (
     ["finance.update", "finance.delete", "finance.archive", "finance.duplicate", "finance.settings", "invoice.issue", "quote.issue", "quote.convert"].includes(action)
   ) permission = "invoice.edit";

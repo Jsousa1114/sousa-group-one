@@ -144,6 +144,7 @@ function createApp(db = pool) {
     "moving-suite.js",
     "survey-suite.js",
     "menu-custom.js",
+    "time-suite.js",
     "inventaire.js",
     "avis.js",
     "supplier-parse.js",

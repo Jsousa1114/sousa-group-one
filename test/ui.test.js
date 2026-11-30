@@ -112,6 +112,7 @@ async function setup(
   w.eval(fs.readFileSync(require.resolve("../finance.js"), "utf8"));
   w.eval(fs.readFileSync(require.resolve("../contacts.js"), "utf8"));
   w.eval(script);
+  w.eval(fs.readFileSync(require.resolve("../time-suite.js"), "utf8"));
   await flush();
   h.close = () => w.close();
   return h;
@@ -594,13 +595,28 @@ test("HR can select multiple companies and remove employee from active screens",
 test("manual hours can be added by an administrator without a linked employee account", async () => {
   const h = await setup();
   try {
+    const d = h.w.document;
     click(h, '[data-page="time"]');
     click(h, '[data-action="time-add"]');
-    fill(h, "date", "2026-01-15");
-    fill(h, "start", "08:00");
-    fill(h, "end", "12:00");
-    fill(h, "break", "30");
-    submit(h);
+    const f = d.getElementById("tmDayForm");
+    assert.ok(f, "the day form");
+    const set = (sel, v) => {
+      const el = f.querySelector(sel);
+      el.value = v;
+      el.dispatchEvent(new h.w.Event("change", { bubbles: true }));
+    };
+    set("#tmDate", "2026-01-15");
+    set('.tm-period [name="start"]', "08:00");
+    set('.tm-period [name="end"]', "12:00");
+    set('.tm-period [name="break"]', "30");
+    assert.match(d.getElementById("tmTotal").textContent, /3 h 30/);
+    // A second period on the same job, then removed again.
+    f.querySelector('[data-tm="period-add"]').click();
+    assert.equal(f.querySelectorAll(".tm-period").length, 2);
+    f.querySelectorAll('[data-tm="period-remove"]')[1].click();
+    assert.equal(f.querySelectorAll(".tm-period").length, 1);
+    f.dispatchEvent(new h.w.Event("submit", { bubbles: true, cancelable: true }));
+    await flush();
     await flush();
     await flush();
     assert.equal(

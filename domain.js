@@ -986,6 +986,129 @@ function updateRepair(d, u, p, now) {
   return r;
 }
 
+// The expenses of a day of work: a meal allowance (« panier repas »), kilometres driven with one's
+// own car, other expenses (parking, tickets…). The amounts come from the company's rates when it
+// has set them.
+const ALLOWANCES = { meal: "Panier repas", km: "Déplacement", other: "Autre frais" };
+function allowanceRates(d, company) {
+  const r = d.companies.find((c) => c.id === company)?.allowanceRates || {};
+  return { meal: Number(r.meal) || 0, km: r.km == null || r.km === "" ? 0.7 : Number(r.km) || 0 };
+}
+const money2 = (n) => Math.round(n * 100) / 100;
+function cleanAllowances(d, list, company) {
+  if (list == null || list === "") return [];
+  if (!Array.isArray(list) || list.length > 10) fail("Frais invalides.");
+  const rates = allowanceRates(d, company);
+  return list.map((a) => {
+    const type = String(a?.type || "");
+    if (!ALLOWANCES[type]) fail("Type de frais invalide.");
+    if (type === "meal") {
+      const qty = num(a.qty ?? 1, "Nombre de paniers repas", 1, 3);
+      if (!Number.isInteger(qty)) fail("Nombre de paniers repas invalide.");
+      const rate = rates.meal > 0 ? rates.meal : num(a.rate, "Montant du panier repas", 0.05, 200);
+      return { type, label: ALLOWANCES.meal, qty, rate, amount: money2(qty * rate) };
+    }
+    if (type === "km") {
+      const qty = num(a.qty, "Kilomètres", 0.1, 3000);
+      return { type, label: ALLOWANCES.km, qty: money2(qty), rate: rates.km, amount: money2(qty * rates.km), note: text(a.note, "Trajet", 200, true) };
+    }
+    const amount = num(a.amount, "Montant des frais", 0.05, 5000);
+    return { type, label: ALLOWANCES.other, qty: 1, rate: money2(amount), amount: money2(amount), note: text(a.note, "Motif des frais", 200) };
+  });
+}
+// The planned slot these hours come from (« Reprendre le planning »): the employee's own, taken once.
+function planningSlot(d, p, e) {
+  if (!p.planningId) return null;
+  const plan = ref(d, "planning", p.planningId);
+  if (!same(plan.employeeId, e.id)) fail("Ce créneau du planning est celui d’un autre salarié.");
+  if (d.time.some((t) => same(t.planningId, plan.id))) fail("Les heures de ce créneau du planning ont déjà été reprises.");
+  return plan;
+}
+// One period of work (hours) of an employee on a job: checked, then added « À valider ».
+function addTime(d, u, p, now) {
+  if (!privileged(u, [...HR, "manager", "employee"]))
+    fail("Saisie non autorisée.", 403);
+  if (
+    u.role === "employee" &&
+    p.employeeId &&
+    !same(p.employeeId, u.employee_id)
+  )
+    fail("Vous pouvez saisir uniquement vos heures.", 403);
+  const e = ref(
+    d,
+    "employees",
+    u.role === "employee" ? u.employee_id : p.employeeId,
+  );
+  const proj = ref(d, "projects", p.project);
+  if (
+    !employeeInCompany(e, proj.company) ||
+    !inCompany(u, proj.company) ||
+    (u.role === "employee" && !canProject(d, u, proj))
+  )
+    fail("Affectation non autorisée.", 403);
+  const day = iso(p.date),
+    start = time(p.start),
+    end = time(p.end);
+  if (end <= start)
+    fail(
+      "La fin doit suivre le début. Pour une nuit, saisissez une ligne par jour.",
+    );
+  const startedAt = swissInstant(day, start),
+    endedAt = swissInstant(day, end);
+  const pause = num(p.break ?? 0, "Pause", 0, 1440);
+  if (!Number.isInteger(pause))
+    fail("La pause doit être en minutes entières.");
+  const seconds =
+    (Date.parse(endedAt) - Date.parse(startedAt)) / 1000 - pause * 60;
+  if (seconds <= 0)
+    fail("La pause doit être inférieure à la durée travaillée.");
+  if (Date.parse(endedAt) > Date.parse(now))
+    fail(
+      "Les heures travaillées ne peuvent pas être dans le futur. Utilisez le planning.",
+    );
+  if (d.clocks.some((c) => same(c.employeeId, e.id)))
+    fail("Terminez le pointage actif avant d’ajouter des heures.");
+  if (
+    d.time.some(
+      (t) =>
+        same(t.employeeId, e.id) &&
+        (t.startedAt && t.endedAt
+          ? Date.parse(t.startedAt) < Date.parse(endedAt) &&
+            Date.parse(t.endedAt) > Date.parse(startedAt)
+          : t.date === day && t.start < end && t.end > start),
+    )
+  )
+    fail(
+      "Des heures existent déjà sur ce créneau, y compris dans une autre entreprise.",
+    );
+  const plan = planningSlot(d, p, e);
+  const allowances = cleanAllowances(d, p.allowances, proj.company);
+  const result = {
+    id: randomUUID(),
+    employeeId: e.id,
+    company: proj.company,
+    project: proj.id,
+    date: day,
+    startedAt,
+    endedAt,
+    break: pause,
+    seconds,
+    hours: Math.round(seconds / 3.6) / 1000,
+    status: "À valider",
+    source: plan ? "planning" : "manual",
+    ...(plan ? { planningId: String(plan.id) } : {}),
+    ...(allowances.length ? { allowances } : {}),
+    note: text(p.note, "Commentaire", 1000, true),
+    createdAt: now,
+    createdBy: u.id,
+  };
+  d.time.push(result);
+  proj.hours = d.time
+    .filter((t) => same(t.project, proj.id))
+    .reduce((sum, t) => sum + Number(t.hours || 0), 0);
+  return result;
+}
+
 function applyCommand(
   data,
   u,
@@ -2049,82 +2172,34 @@ function applyCommand(
       }
     }
   } else if (action === "time.add") {
-    if (!privileged(u, [...HR, "manager", "employee"]))
-      fail("Saisie non autorisée.", 403);
-    if (
-      u.role === "employee" &&
-      p.employeeId &&
-      !same(p.employeeId, u.employee_id)
-    )
-      fail("Vous pouvez saisir uniquement vos heures.", 403);
-    const e = ref(
-      d,
-      "employees",
-      u.role === "employee" ? u.employee_id : p.employeeId,
-    );
-    const proj = ref(d, "projects", p.project);
-    if (
-      !employeeInCompany(e, proj.company) ||
-      !inCompany(u, proj.company) ||
-      (u.role === "employee" && !canProject(d, u, proj))
-    )
-      fail("Affectation non autorisée.", 403);
-    const day = iso(p.date),
-      start = time(p.start),
-      end = time(p.end);
-    if (end <= start)
-      fail(
-        "La fin doit suivre le début. Pour une nuit, saisissez une ligne par jour.",
-      );
-    const startedAt = swissInstant(day, start),
-      endedAt = swissInstant(day, end);
-    const pause = num(p.break ?? 0, "Pause", 0, 1440);
-    if (!Number.isInteger(pause))
-      fail("La pause doit être en minutes entières.");
-    const seconds =
-      (Date.parse(endedAt) - Date.parse(startedAt)) / 1000 - pause * 60;
-    if (seconds <= 0)
-      fail("La pause doit être inférieure à la durée travaillée.");
-    if (Date.parse(endedAt) > Date.parse(now))
-      fail(
-        "Les heures travaillées ne peuvent pas être dans le futur. Utilisez le planning.",
-      );
-    if (d.clocks.some((c) => same(c.employeeId, e.id)))
-      fail("Terminez le pointage actif avant d’ajouter des heures.");
-    if (
-      d.time.some(
-        (t) =>
-          same(t.employeeId, e.id) &&
-          (t.startedAt && t.endedAt
-            ? Date.parse(t.startedAt) < Date.parse(endedAt) &&
-              Date.parse(t.endedAt) > Date.parse(startedAt)
-            : t.date === day && t.start < end && t.end > start),
-      )
-    )
-      fail(
-        "Des heures existent déjà sur ce créneau, y compris dans une autre entreprise.",
-      );
-    result = {
-      id: randomUUID(),
-      employeeId: e.id,
-      company: proj.company,
-      project: proj.id,
-      date: day,
-      startedAt,
-      endedAt,
-      break: pause,
-      seconds,
-      hours: Math.round(seconds / 3.6) / 1000,
-      status: "À valider",
-      source: "manual",
-      note: text(p.note, "Commentaire", 1000, true),
-      createdAt: now,
-      createdBy: u.id,
+    result = addTime(d, u, p, now);
+  } else if (action === "time.batch") {
+    // Several periods at once (a day on two jobs, or the planned hours of the team): all or none.
+    const list = Array.isArray(p.entries) ? p.entries : [];
+    if (!list.length || list.length > 80) fail("Ajoutez entre 1 et 80 périodes.");
+    result = list.map((x) => addTime(d, u, x, now));
+  } else if (action === "time.allowances") {
+    // The expenses of a day (meal allowance, kilometres, others), added or changed afterwards.
+    const r = ref(d, "time", p.id);
+    const company = recordCompany(d, "time", r);
+    const own = u.role === "employee" && same(r.employeeId, u.employee_id);
+    if (!own && !(privileged(u, [...HR, "manager"]) && inCompany(u, company))) fail("Accès refusé.", 403);
+    if (own && r.status === "Validé") fail("Ces heures sont déjà validées : demandez à votre responsable de changer les frais.");
+    const list = cleanAllowances(d, p.allowances, company);
+    if (list.length) r.allowances = list;
+    else delete r.allowances;
+    r.updatedAt = now;
+    result = r;
+  } else if (action === "company.allowanceRates") {
+    // What the company pays: the meal allowance and the price of a kilometre.
+    if (!privileged(u, HR)) fail("Accès refusé.", 403);
+    const c = ref(d, "companies", p.company);
+    if (c.id === "group" || !inCompany(u, c.id)) fail("Accès refusé.", 403);
+    c.allowanceRates = {
+      meal: p.meal === "" || p.meal == null ? 0 : num(p.meal, "Panier repas", 0, 200),
+      km: p.km === "" || p.km == null ? 0.7 : num(p.km, "Prix du kilomètre", 0, 5),
     };
-    d.time.push(result);
-    proj.hours = d.time
-      .filter((t) => same(t.project, proj.id))
-      .reduce((sum, t) => sum + Number(t.hours || 0), 0);
+    result = c;
   } else if (action === "time.approve") {
     if (!privileged(u, [...HR, "manager"])) fail("Accès refusé.", 403);
     const r = ref(d, "time", p.id);
@@ -2244,6 +2319,8 @@ module.exports = {
   quoteDepositDue,
   quoteReferenceFor,
   securityReportNeeded,
+  allowanceRates,
+  ALLOWANCES,
   companyBilling,
   clientContactIds,
   canDocument,
