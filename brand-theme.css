@@ -83,23 +83,23 @@ body[data-brand="events"] { --brand-line:#B48AF8; }
 /* ---- Day mode: a light menu beside a slightly darker working area ---- */
 body.light[data-brand] { --brand-dark:var(--action); }
 body.light[data-brand] .sidebar {
-  --text:#18181B; --muted:#54545C; --panel:#F3F3F5; --panel2:#E0E0E5; --border:#C9C9D0;
-  --soft:#E6E6EA; --accent-soft:color-mix(in srgb, var(--brand-fill) 20%, #E6E6EA); --action:var(--brand-dark);
-  background:#E6E6EA; border-right:1px solid #C6C6CD; color:var(--text); color-scheme:light;
+  --text:#18181B; --muted:#4E4E56; --panel:#E7E7EB; --panel2:#D0D0D6; --border:#BEBEC6;
+  --soft:#D7D7DC; --accent-soft:color-mix(in srgb, var(--brand-fill) 22%, #D7D7DC); --action:var(--brand-dark);
+  background:#D7D7DC; border-right:1px solid #BCBCC4; color:var(--text); color-scheme:light;
 }
-body.light[data-brand] .side-brand span { color:#54545C; }
-body.light[data-brand] .company-box { background:#F3F3F5; border-color:#C9C9D0; }
-body.light[data-brand] .company-box label { color:#54545C; }
+body.light[data-brand] .side-brand span { color:#4E4E56; }
+body.light[data-brand] .company-box { background:#E7E7EB; border-color:#BEBEC6; }
+body.light[data-brand] .company-box label { color:#4E4E56; }
 body.light[data-brand] .company-box select { color:#18181B; }
-body.light[data-brand] .company-box select option { background:#F3F3F5; color:#18181B; }
-body.light[data-brand] .sidebar nav { scrollbar-color:#C6C6CD transparent; }
+body.light[data-brand] .company-box select option { background:#E7E7EB; color:#18181B; }
+body.light[data-brand] .sidebar nav { scrollbar-color:#B4B4BC transparent; }
 body.light[data-brand] .nav-item { color:#2E2E33; }
-body.light[data-brand] .nav-item:hover { color:#18181B; background:#DADADF; }
+body.light[data-brand] .nav-item:hover { color:#18181B; background:#CBCBD1; }
 body.light[data-brand] .nav-item.active { color:#18181B; background:var(--accent-soft); box-shadow:inset 3px 0 var(--brand-dark); }
 body.light[data-brand] .nav-item.active .nav-icon { color:var(--brand-dark); }
-body.light[data-brand] .side-bottom { border-top:1px solid #D0D0D6; }
-body.light[data-brand] .sidebar .btn { color:#2E2E33; background:#F3F3F5; border:1px solid #C9C9D0; }
-body.light[data-brand] .sidebar .btn:hover { color:#18181B; background:#DADADF; }
+body.light[data-brand] .side-bottom { border-top:1px solid #C4C4CB; }
+body.light[data-brand] .sidebar .btn { color:#2E2E33; background:#E7E7EB; border:1px solid #BEBEC6; }
+body.light[data-brand] .sidebar .btn:hover { color:#18181B; background:#CBCBD1; }
 
 /* ---- A fine line of the company's colour along the top, as under the logos ---- */
 .topbar { box-shadow:inset 0 2px 0 var(--brand-fill); }
