@@ -1498,7 +1498,7 @@ function applyCommand(
       if (p.kind === "quotes" && r.status === "Accepté")
         fail("Un devis accepté est lié à un chantier : archivez-le plutôt.");
       if (p.kind === "invoices" && (r.status !== "Brouillon" || r.reopenedAt))
-        fail("Cette facture a déjà été émise : utilisez « Supprimer la facture » (corbeille, avec le motif) ou archivez-la.");
+        fail("Archivez cette facture déjà émise, ou utilisez « Supprimer la facture » (corbeille, avec le motif).");
       if (
         p.kind === "invoices" &&
         d.payments.some((pay) => same(pay.invoice, r.id))

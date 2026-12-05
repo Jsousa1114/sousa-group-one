@@ -54,7 +54,7 @@ test("an issued invoice is corrected: back to draft, same number, version 2, the
   assert.equal(d.invoices.length, 1, "the same invoice, not a new one");
   // A draft that was issued before is not deleted for good.
   cmd(d, "invoice.reopen", { id: inv.id });
-  assert.throws(() => cmd(d, "finance.delete", { kind: "invoices", id: inv.id }), /déjà été émise/);
+  assert.throws(() => cmd(d, "finance.delete", { kind: "invoices", id: inv.id }), /déjà émise/);
 });
 
 test("not once money or a credit note is recorded; the deposit of its quote stays and counts", () => {
