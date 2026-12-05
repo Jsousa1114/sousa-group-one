@@ -1912,7 +1912,10 @@ function financeView(k) {
             (r.archivedAt ? " · Archivé" : "") +
             (can(fin)
               ? " " +
-                (r.status === "Brouillon"
+                (k === "invoices" && invoiceWasIssued(r)
+                  ? (r.status !== "Brouillon" ? btn(r.archivedAt ? "Restaurer" : "Archiver", "finance-archive", k + ":" + r.id) : "") +
+                    (invoiceTrashable(r) ? " " + btn("Supprimer", "invoice-trash", r.id, "danger") : "")
+                  : r.status === "Brouillon"
                   ? btn("Supprimer", "finance-delete", k + ":" + r.id, "danger")
                   : btn(
                       r.archivedAt ? "Restaurer" : "Archiver",
@@ -1929,6 +1932,11 @@ function financeView(k) {
 }
 // Issued, expired or refused quotes can be deleted; accepted ones are linked to a project.
 const quoteDeletable = (k, r) => k === "quotes" && !["Brouillon", "Accepté"].includes(r.status);
+// An invoice that went out once (issued, or back to draft to be corrected) is never deleted for
+// good: it goes to the trash with its reason, while no payment is recorded on it.
+const invoiceWasIssued = (r) => !!r && (r.status !== "Brouillon" || !!r.reopenedAt || Number(r.version) > 1);
+const invoiceTrashable = (r) =>
+  invoiceWasIssued(r) && ["admin", "direction", "accounting"].includes(profile.role) && !(state.payments || []).some((pay) => same(pay.invoice, r.id) && !pay.deletedAt);
 function documentsView() {
   return (
     heading(
@@ -4499,6 +4507,20 @@ function quoteDepositDue(q) {
   if (!q || !(Number(q.depositPercent) > 0) || !["Émise", "Accepté"].includes(q.status) || q.invoiceId) return 0;
   return SousaFinance.paymentSummary({ amount: Number(q.amount) || 0, depositPercent: q.depositPercent, paid: Number(q.depositPaid) || 0 }).depositRemaining;
 }
+// « Supprimer la facture »: the window asking for the reason before the trash (30 days).
+function invoiceTrashModal(id) {
+  const r = find("invoices", id);
+  if (!r) return notice("Facture introuvable : actualisez la page.");
+  modal(
+    `Supprimer la facture ${r.id}`,
+    `<form id="invoiceTrashForm" data-id="${esc(r.id)}"><p>La facture <b>${esc(r.id)}</b> (${esc(find("clients", r.clientId)?.name || "client")}, ${money(r.amount)}) va dans la <b>corbeille</b> pendant 30 jours : elle disparaît des listes, des relances et de l’espace client, et peut être restaurée (Gestion › Centre de gestion › Corbeille).</p>
+      <p class="muted">Son numéro n’est pas réutilisé.${r.quoteId ? ` Le devis ${esc(r.quoteId)} pourra de nouveau être converti en facture.` : ""} Si le client a déjà reçu cette facture, prévenez-le qu’elle est annulée.</p>
+      <label for="trashReason">Pourquoi la supprimer ?</label><textarea id="trashReason" name="reason" required minlength="3" maxlength="300" rows="3" placeholder="Ex. facture faite en double, mauvais client…"></textarea>
+      <p id="formError" role="alert" class="error"></p>
+      <div class="form-actions">${btn("Annuler", "close-modal")}<button type="submit" class="btn danger">${uiIcon("trash")}<span>Mettre à la corbeille</span></button></div></form>`,
+  );
+  $("trashReason")?.focus();
+}
 // The three payment reminders of an invoice, in the order they are made.
 const REMINDER_NAMES = ["1er rappel", "2e rappel", "Dernier rappel"];
 // The window to make a reminder: its PDF (with the QR slip of what is still due), or the e-mail
@@ -4540,9 +4562,9 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
   // note is recorded on it, and put in the trash while nothing at all is recorded on it.
   const invoicePayments = quote ? [] : (state.payments || []).filter((pay) => same(pay.invoice, id) && !pay.deletedAt);
   const carried = (pay) => pay.kind !== "credit" && (!!pay.fromQuoteDeposit || /acompte reçu sur le devis/i.test(String(pay.method || "")));
-  const wasIssued = !quote && (!draft || !!r.reopenedAt || Number(r.version) > 1);
+  const wasIssued = !quote && invoiceWasIssued(r);
   const invoiceReopenable = !quote && finance && !draft && !r.archivedAt && !invoicePayments.some((pay) => !carried(pay));
-  const invoiceTrashable = !quote && wasIssued && ["admin", "direction", "accounting"].includes(profile.role) && !invoicePayments.length;
+  const canTrash = !quote && invoiceTrashable(r);
   // An issued (or refused) quote can be put back to draft to change it.
   const reopenable = quote && finance && ["Émise", "Refusé"].includes(r.status) && !r.invoiceId && !(Number(r.depositPaid) > 0);
   const btnI = (label, action, target, kind = "secondary", icon = "") =>
@@ -4573,7 +4595,7 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
   const more = finance
     ? [
         draft && !wasIssued ? btnI("Supprimer le brouillon", "finance-delete", k + ":" + id, "danger", "trash") : draft ? "" : btnI(r.archivedAt ? "Restaurer" : "Archiver", "finance-archive", k + ":" + id, "secondary", "archive"),
-        invoiceTrashable ? btnI("Supprimer la facture", "invoice-trash", id, "danger", "trash") : "",
+        canTrash ? btnI("Supprimer la facture", "invoice-trash", id, "danger", "trash") : "",
         quoteDeletable(k, r) ? btnI("Supprimer le devis", "finance-delete", k + ":" + id, "danger", "trash") : "",
       ].filter(Boolean)
     : [];
@@ -5673,6 +5695,8 @@ document.addEventListener("click", async (e) => {
     } else if (a === "finance-archives") {
       showArchivedFinance = !showArchivedFinance;
       render();
+    } else if (a === "finance-delete" && id.startsWith("invoices:") && invoiceWasIssued(find("invoices", id.slice(9)))) {
+      invoiceTrashModal(id.slice(9));
     } else if (a === "finance-delete" || a === "finance-archive") {
       const [kind, rid] = id.split(":");
       const r = find(kind, rid);
@@ -5909,17 +5933,7 @@ document.addEventListener("click", async (e) => {
         toast("Facture remise en brouillon : corrigez-la puis enregistrez.");
       }
     } else if (a === "invoice-trash") {
-      const r = find("invoices", id);
-      if (!r) return notice("Facture introuvable : actualisez la page.");
-      modal(
-        `Supprimer la facture ${r.id}`,
-        `<form id="invoiceTrashForm" data-id="${esc(r.id)}"><p>La facture <b>${esc(r.id)}</b> (${esc(find("clients", r.clientId)?.name || "client")}, ${money(r.amount)}) va dans la <b>corbeille</b> pendant 30 jours : elle disparaît des listes, des relances et de l’espace client, et peut être restaurée (Gestion › Centre de gestion › Corbeille).</p>
-          <p class="muted">Son numéro n’est pas réutilisé.${r.quoteId ? ` Le devis ${esc(r.quoteId)} pourra de nouveau être converti en facture.` : ""} Si le client a déjà reçu cette facture, prévenez-le qu’elle est annulée.</p>
-          <label for="trashReason">Pourquoi la supprimer ?</label><textarea id="trashReason" name="reason" required minlength="3" maxlength="300" rows="3" placeholder="Ex. facture faite en double, mauvais client…"></textarea>
-          <p id="formError" role="alert" class="error"></p>
-          <div class="form-actions">${btn("Annuler", "close-modal")}<button type="submit" class="btn danger">${uiIcon("trash")}<span>Mettre à la corbeille</span></button></div></form>`,
-      );
-      $("trashReason")?.focus();
+      invoiceTrashModal(id);
     } else if (a === "quote-reopen") {
       const q = find("quotes", id);
       if (!q) return notice("Devis introuvable : actualisez la page.");
