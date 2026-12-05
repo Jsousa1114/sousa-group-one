@@ -146,7 +146,44 @@ function qrData(r, issuer, customer, kind = "invoices") {
       : D.paymentReferenceFor(r, issuer) ? { reference: D.paymentReferenceFor(r, issuer) } : {}),
   };
 }
-async function renderPDF(r, kind, issuer, customer, includeQR = false) {
+// A payment reminder (1st, 2nd, last): its heading and the text above the invoice, by language.
+const REMINDERS = {
+  fr: {
+    titles: ["1er RAPPEL", "2e RAPPEL", "DERNIER RAPPEL"],
+    text: (v, level) =>
+      `Sauf erreur de notre part, notre facture ${v.id} du ${v.date}, échue le ${v.due}, présente encore un solde de CHF ${v.rest}. ` +
+      (level < 3
+        ? "Nous vous remercions de bien vouloir le régler dans les 10 jours au moyen du bulletin QR joint. Si votre paiement a croisé ce rappel, merci de ne pas en tenir compte."
+        : "Malgré nos rappels, ce montant reste impayé. Nous vous prions de le régler dans les 10 jours au moyen du bulletin QR joint ; à défaut, nous serons contraints d’engager une procédure de recouvrement."),
+  },
+  de: {
+    titles: ["ZAHLUNGSERINNERUNG", "2. MAHNUNG", "LETZTE MAHNUNG"],
+    text: (v, level) =>
+      `Unsere Rechnung ${v.id} vom ${v.date}, fällig am ${v.due}, weist noch einen offenen Betrag von CHF ${v.rest} auf. ` +
+      (level < 3
+        ? "Wir bitten Sie, diesen innert 10 Tagen mit dem beiliegenden QR-Einzahlungsschein zu begleichen. Sollte sich Ihre Zahlung mit diesem Schreiben gekreuzt haben, betrachten Sie es bitte als gegenstandslos."
+        : "Trotz unserer Erinnerungen ist dieser Betrag noch offen. Wir bitten Sie, ihn innert 10 Tagen mit dem beiliegenden QR-Einzahlungsschein zu begleichen; andernfalls sehen wir uns gezwungen, die Betreibung einzuleiten."),
+  },
+  it: {
+    titles: ["1° SOLLECITO", "2° SOLLECITO", "ULTIMO SOLLECITO"],
+    text: (v, level) =>
+      `Salvo errore, la nostra fattura ${v.id} del ${v.date}, scaduta il ${v.due}, presenta ancora un saldo di CHF ${v.rest}. ` +
+      (level < 3
+        ? "Vi preghiamo di saldarla entro 10 giorni con la polizza di versamento QR allegata. Se il pagamento è già stato effettuato, non tenete conto di questo sollecito."
+        : "Nonostante i nostri solleciti, l’importo resta aperto. Vi preghiamo di saldarlo entro 10 giorni con la polizza QR allegata; in caso contrario saremo costretti ad avviare una procedura di incasso."),
+  },
+  en: {
+    titles: ["PAYMENT REMINDER", "SECOND REMINDER", "FINAL REMINDER"],
+    text: (v, level) =>
+      `According to our records, our invoice ${v.id} of ${v.date}, due on ${v.due}, still shows a balance of CHF ${v.rest}. ` +
+      (level < 3
+        ? "Please settle it within 10 days using the enclosed QR payment slip. If your payment has crossed this reminder, please disregard it."
+        : "Despite our reminders, this amount remains unpaid. Please settle it within 10 days using the enclosed QR payment slip; otherwise we will have to start debt collection proceedings."),
+  },
+};
+async function renderPDF(r, kind, issuer, customer, includeQR = false, options = {}) {
+  const reminder = kind === "invoices" && [1, 2, 3].includes(Number(options.reminder)) ? Number(options.reminder) : 0;
+  const reminderText = REMINDERS[r.language] || REMINDERS.fr;
   const t = labels[r.language] || labels.fr,
     quote = kind === "quotes";
   const extra = {
@@ -389,7 +426,8 @@ async function renderPDF(r, kind, issuer, customer, includeQR = false) {
     align: "center",
     valign: "center",
   });
-  draw(t[quote ? 0 : 1], 300, 35, 255, 25, true, "right", "#FFFFFF");
+  if (reminder) draw(reminderText.titles[reminder - 1], 220, 38, 335, 21, true, "right", "#FFFFFF");
+  else draw(t[quote ? 0 : 1], 300, 35, 255, 25, true, "right", "#FFFFFF");
   draw(Number(r.version) > 1 ? `${r.id} · version ${r.version}` : r.id, 280, 70, 275, 10, false, "right", "#CFD8DE");
   if (r.status === "Brouillon")
     draw(t[2], 270, 93, 285, 8, true, "right", "#F2CC80");
@@ -453,7 +491,10 @@ async function renderPDF(r, kind, issuer, customer, includeQR = false) {
     y += Math.max(a.length, b.length) * 16 + 3;
   }
   y += 14;
-  if (r.message) paragraph(r.message);
+  if (reminder) {
+    const rest = Math.max(0, Math.round(((Number(r.amount) || 0) - (Number(r.paid) || 0)) * 100) / 100);
+    paragraph(reminderText.text({ id: r.id, date: date(r.date), due: date(r.due), rest: money(rest) }, reminder), { heavy: true, gap: 18 });
+  } else if (r.message) paragraph(r.message);
   if (payment.depositPercent)
     paragraph(extra[1] + " : " + payment.depositPercent + " %", { gap: 12 });
   paragraph(extra[9] + " : " + r.title, {

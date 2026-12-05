@@ -321,6 +321,13 @@ ${people.length ? `<label for="tmEmployee">Salarié<select id="tmEmployee" name=
   }
   function planningImport() {
     if (!canAdd()) return;
+    // It opens on the day there is something to take: today once a slot is over, else yesterday,
+    // else today's slots still to come, else the week.
+    const who = canManage() ? importWho : me();
+    const t = today();
+    const has = (d, overOnly) =>
+      live(state().planning).some((x) => x.date === d && (!who || same(x.employeeId, who)) && (!overOnly || Date.parse(`${x.date}T${x.end}:00`) <= Date.now() + 60000));
+    importRange = has(t, true) ? "today" : has(shift(t, -1)) ? "yesterday" : has(t) ? "today" : "week";
     core().modal("Reprendre le planning", '<form id="tmImport" class="tm-form" novalidate></form>');
     drawImport();
   }

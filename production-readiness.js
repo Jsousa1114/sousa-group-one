@@ -51,9 +51,11 @@ async function readiness(db) {
     objectStorage: objectStorageConfigured(),
     persistentDatabaseConfirmed:
       process.env.DB_PERSISTENCE_CONFIRMED === "true",
+    // Daily backups: to the object storage, or to the server's backup folder (local install).
     backupConfigured:
-      objectStorageConfigured() &&
-      String(process.env.BACKUP_OBJECT_PREFIX || "backups").trim().length > 0,
+      (objectStorageConfigured() &&
+        String(process.env.BACKUP_OBJECT_PREFIX || "backups").trim().length > 0) ||
+      !!String(process.env.BACKUP_DIR || "").trim(),
   };
   const critical = [
     "database",

@@ -113,6 +113,7 @@ const menus = {
   advanced: ["Outils avancés", Object.keys(roles)],
   users: ["Comptes d’accès", ["admin"]],
   audit: ["Journal", hr],
+  health: ["État du serveur", ["admin"]],
   settings: ["Mon compte", Object.keys(roles)],
 };
 // Presentation-only navigation: seven sections instead of a long list; the pages of a section
@@ -126,7 +127,7 @@ const navSections = [
   { id: "stock", label: "Matériel", icon: "inventory", pages: ["inventory", "tools", "vehicles", "suppliers"] },
   { id: "manage", label: "Gestion", icon: "pro", pages: ["pro", "pilotage", "reports", "advanced", "settings"] },
   // Companies, accounts and the log: easy to find, together.
-  { id: "admin", label: "Administration", icon: "admin", pages: ["companies", "users", "audit"] },
+  { id: "admin", label: "Administration", icon: "admin", pages: ["companies", "users", "audit", "health"] },
 ];
 const navigationGroups = navSections.map((s) => [s.label, s.pages]);
 // « Personnaliser le menu »: the person's own arrangement, else the one the administration chose for
@@ -275,6 +276,7 @@ function navigationIcon(key) {
     pro: '<path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/>',
     admin: '<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>',
     users: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
+    health: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
     repair: '<path d="M15.5 3.5a4.5 4.5 0 0 0-4.2 6.1L4 16.9a1.9 1.9 0 0 0 2.7 2.7l7.3-7.3a4.5 4.5 0 0 0 6.1-4.2l-2.6 2.6-2.4-.6-.6-2.4 2.6-2.6Z"/>',
     surveys: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
   };
@@ -1063,6 +1065,7 @@ function render() {
   )
     loadUsers();
   if (page === "audit") loadAudit();
+  if (page === "health") loadHealth();
   if (page === "reports") loadProfitReport();
   if (page === "messages" && $("messageThread")) {
     const sameConversation = previousKey === chatKey();
@@ -2826,6 +2829,9 @@ const views = {
     '<p class="muted acc-intro">Chaque personne qui se connecte à l’application a un compte : vous, votre équipe et vos clients. Vous les retrouvez tous ici.</p><div id="usersList">Chargement…</div>',
   audit: () =>
     heading("Journal serveur") + '<div id="auditList">Chargement…</div>',
+  health: () =>
+    heading("État du serveur", btn("Actualiser", "health-refresh")) +
+    `<p class="muted">Sauvegardes, sécurité et connexions : ce qui fonctionne, et ce qu’il reste à régler sur le serveur. Aucun mot de passe ni clé n’est affiché ici.</p><div id="healthPanel">${healthShown.html || "Chargement…"}</div>`,
   settings: () =>
     heading("Mon compte") +
     '<div id="accountCenter" class="account-center-loading"><article class="card"><p>Chargement de votre compte…</p></article></div>',
@@ -3049,10 +3055,18 @@ function options(k, blank = false) {
       .filter((r) => k !== "companies" || r.id !== "group")
       .map(
         (r) =>
-          `<option value="${esc(r.id)}">${esc(r.name || r.title || r.id)}</option>`,
+          `<option value="${esc(r.id)}">${esc(optionLabel(k, r))}</option>`,
       )
       .join("")
   );
+}
+// How a record reads in a list to choose from: an invoice by its number, client and what is left to pay.
+function optionLabel(k, r) {
+  if (k === "invoices") {
+    const rest = Math.max(0, Math.round(((Number(r.amount) || 0) - (Number(r.paid) || 0)) * 100) / 100);
+    return [r.id, find("clients", r.clientId)?.name, r.title, r.status === "Brouillon" ? "brouillon" : rest > 0 ? "reste " + money(rest) : "payée"].filter(Boolean).join(" · ");
+  }
+  return r.name || r.title || r.id;
 }
 // Field definitions shared by the creation dialogs; server validation remains authoritative.
 const employeeContactFields = [
@@ -3232,8 +3246,10 @@ function formShell(fields, kind, extra = "", title = "Ajouter") {
 // One line of a quote / invoice. Its head: a handle to drag it (mouse or finger, or the arrow keys),
 // its number, and buttons to move it up or down, add a line just below, or remove it.
 const lineTool = (action, icon, label) => `<button type="button" class="line-tool" data-action="${action}" aria-label="${label}" title="${label}">${uiIcon(icon)}</button>`;
-function lineRow(l = {}) {
-  return `<div class="invoice-line"><div class="line-head"><button type="button" class="line-grip" aria-label="Déplacer la ligne (glisser, ou flèches haut et bas)" title="Glisser pour déplacer la ligne">${uiIcon("grip")}</button><span class="line-no">Ligne</span><span class="line-name"></span><span class="line-tools">${lineTool("line-up", "arrow-up", "Monter la ligne")}${lineTool("line-down", "arrow-down", "Descendre la ligne")}${lineTool("line-add-below", "plus", "Ajouter une ligne en dessous")}${lineTool("remove-line", "trash", "Retirer la ligne")}</span></div><label>Description<input name="lineDescription" required maxlength="500" value="${esc(l.description || "")}"></label><label class="line-details">Détails de la prestation<textarea name="lineDetails" maxlength="5000" rows="3">${esc(l.details || "")}</textarea></label><label>Quantité<input name="lineQuantity" type="number" step="0.001" min="0.001" value="${esc(l.quantity ?? 1)}" required></label><label>Unité<input name="lineUnit" maxlength="30" value="${esc(l.unit || "pcs")}"></label><div class="line-cost"><span class="line-cost-title">${uiIcon("lock")} Pour vous — pas sur le devis</span><label>Prix d’achat HT<input name="lineCost" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Ex. 60" value="${esc(l.cost ?? "")}"></label><label>Majoration %<input name="lineMarkup" type="number" step="0.1" min="0" max="1000" inputmode="decimal" placeholder="Ex. 15" value="${esc(l.markup ?? "")}"></label><span class="line-margin muted" data-line-margin></span></div><label>Prix HT CHF<input name="linePrice" type="number" step="0.01" min="0" value="${esc(l.unitPrice ?? "")}" required></label><label>Remise %<input name="lineDiscount" type="number" step="0.01" min="0" max="100" value="${esc(l.discount ?? 0)}" required></label><label>TVA %<input name="lineVat" type="number" step="0.01" min="0" max="100" list="vatRates" value="${esc(l.vatRate ?? 0)}" required></label></div>`;
+// The VAT proposed on a new line: the standard rate for a company with a VAT number, none otherwise.
+const defaultVat = (co) => (find("companies", co)?.billing?.vatNumber ? 8.1 : 0);
+function lineRow(l = {}, vat = defaultVat($("f_company")?.value || company)) {
+  return `<div class="invoice-line"><div class="line-head"><button type="button" class="line-grip" aria-label="Déplacer la ligne (glisser, ou flèches haut et bas)" title="Glisser pour déplacer la ligne">${uiIcon("grip")}</button><span class="line-no">Ligne</span><span class="line-name"></span><span class="line-tools">${lineTool("line-up", "arrow-up", "Monter la ligne")}${lineTool("line-down", "arrow-down", "Descendre la ligne")}${lineTool("line-add-below", "plus", "Ajouter une ligne en dessous")}${lineTool("remove-line", "trash", "Retirer la ligne")}</span></div><label>Description<input name="lineDescription" required maxlength="500" value="${esc(l.description || "")}"></label><label class="line-details">Détails de la prestation<textarea name="lineDetails" maxlength="5000" rows="3">${esc(l.details || "")}</textarea></label><label>Quantité<input name="lineQuantity" type="number" step="0.001" min="0.001" value="${esc(l.quantity ?? 1)}" required></label><label>Unité<input name="lineUnit" maxlength="30" value="${esc(l.unit || "pcs")}"></label><div class="line-cost"><span class="line-cost-title">${uiIcon("lock")} Pour vous — pas sur le devis</span><label>Prix d’achat HT<input name="lineCost" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Ex. 60" value="${esc(l.cost ?? "")}"></label><label>Majoration %<input name="lineMarkup" type="number" step="0.1" min="0" max="1000" inputmode="decimal" placeholder="Ex. 15" value="${esc(l.markup ?? "")}"></label><span class="line-margin muted" data-line-margin></span></div><label>Prix HT CHF<input name="linePrice" type="number" step="0.01" min="0" value="${esc(l.unitPrice ?? "")}" required></label><label>Remise %<input name="lineDiscount" type="number" step="0.01" min="0" max="100" value="${esc(l.discount ?? 0)}" required></label><label>TVA %<input name="lineVat" type="number" step="0.01" min="0" max="100" list="vatRates" value="${esc(l.vatRate ?? vat)}" required></label></div>`;
 }
 function financeLines(f = $("entityForm")) {
   return [...f.querySelectorAll(".invoice-line")].map((row) =>
@@ -3509,7 +3525,7 @@ function financeForm(k, r, initial) {
   formShell(
     schemas[k],
     r ? "finance.update" : k,
-    `<label for="f_site">Lieu d’intervention (si ce n’est pas l’adresse de facturation)</label><input id="f_site" name="site" maxlength="300" placeholder="Ex. Elfenstrasse 3, 3006 Berne"><p class="muted">1. Client et dates · 2. Prestations · 3. Vérification puis émission</p><p>${btn("Créer un client", "finance-client", k)}</p><h4>Prestations</h4><p class="muted">Prix hors taxe. Choisissez le taux applicable à chaque prestation ; 0 % par défaut.</p><datalist id="vatRates"><option value="0"><option value="2.6"><option value="3.8"><option value="8.1"></datalist><div class="markup-default"><label for="f_materialMarkup">Majoration sur le matériel (%)</label><div class="markup-default-row"><input id="f_materialMarkup" name="materialMarkup" type="number" min="0" max="1000" step="0.1" inputmode="decimal" placeholder="Ex. 15">${btn("Appliquer à toutes les lignes", "markup-apply")}</div><p class="muted">${uiIcon("lock")} Pour vous seulement : indiquez le prix d’achat sur une ligne, le prix de vente se calcule tout seul. Ni le prix d’achat ni la majoration n’apparaissent sur le devis envoyé au client.</p></div><p class="muted line-order-hint">${uiIcon("grip")} Pour changer l’ordre des lignes, glissez-les par la poignée ou utilisez les flèches.</p><div id="lines">${(value.lines || [{}]).map(lineRow).join("")}</div><p id="linesLive" class="sr-only" aria-live="polite"></p>${btn("Ajouter une ligne", "add-line")}<div id="financeTotals" class="finance-totals" role="status" aria-live="polite"></div><p id="materialMargin" class="material-margin" hidden></p><label>Langue du document<select name="language">${[
+    `<label for="f_site">Lieu d’intervention (si ce n’est pas l’adresse de facturation)</label><input id="f_site" name="site" maxlength="300" placeholder="Ex. Elfenstrasse 3, 3006 Berne"><p class="muted">1. Client et dates · 2. Prestations · 3. Vérification puis émission</p><p>${btn("Créer un client", "finance-client", k)}</p><h4>Prestations</h4><p class="muted">Prix hors taxe. La TVA de l’entreprise est proposée sur chaque ligne (8,1 % si elle a un numéro TVA) ; changez-la ligne par ligne si besoin.</p><datalist id="vatRates"><option value="0"><option value="2.6"><option value="3.8"><option value="8.1"></datalist><div class="markup-default"><label for="f_materialMarkup">Majoration sur le matériel (%)</label><div class="markup-default-row"><input id="f_materialMarkup" name="materialMarkup" type="number" min="0" max="1000" step="0.1" inputmode="decimal" placeholder="Ex. 15">${btn("Appliquer à toutes les lignes", "markup-apply")}</div><p class="muted">${uiIcon("lock")} Pour vous seulement : indiquez le prix d’achat sur une ligne, le prix de vente se calcule tout seul. Ni le prix d’achat ni la majoration n’apparaissent sur le devis envoyé au client.</p></div><p class="muted line-order-hint">${uiIcon("grip")} Pour changer l’ordre des lignes, glissez-les par la poignée ou utilisez les flèches.</p><div id="lines">${(value.lines || [{}]).map((l) => lineRow(l, defaultVat(value.company))).join("")}</div><p id="linesLive" class="sr-only" aria-live="polite"></p>${btn("Ajouter une ligne", "add-line")}<div id="financeTotals" class="finance-totals" role="status" aria-live="polite"></div><p id="materialMargin" class="material-margin" hidden></p><label>Langue du document<select name="language">${[
       ["fr", "Français"],
       ["de", "Deutsch"],
       ["it", "Italiano"],
@@ -3566,6 +3582,11 @@ function financeForm(k, r, initial) {
 function filterFinanceClient() {
   if (!$("lines")) return;
   const co = $("f_company").value;
+  // Lines left at the proposed VAT follow the company chosen (8.1 % with a VAT number, else 0 %).
+  const vat = String(defaultVat(co)), before = $("lines").dataset.vatDefault;
+  if (before !== undefined && vat !== before)
+    for (const input of $("lines").querySelectorAll("[name=lineVat]")) if (input.value === before) input.value = vat;
+  $("lines").dataset.vatDefault = vat;
   for (const option of $("f_clientId").options)
     option.disabled = find("clients", option.value)?.company !== co;
   if ($("f_clientId").selectedOptions[0]?.disabled)
@@ -4478,6 +4499,31 @@ function quoteDepositDue(q) {
   if (!q || !(Number(q.depositPercent) > 0) || !["Émise", "Accepté"].includes(q.status) || q.invoiceId) return 0;
   return SousaFinance.paymentSummary({ amount: Number(q.amount) || 0, depositPercent: q.depositPercent, paid: Number(q.depositPaid) || 0 }).depositRemaining;
 }
+// The three payment reminders of an invoice, in the order they are made.
+const REMINDER_NAMES = ["1er rappel", "2e rappel", "Dernier rappel"];
+// The window to make a reminder: its PDF (with the QR slip of what is still due), or the e-mail
+// when the company sends from its Gmail; once it has gone out, it is noted on the invoice.
+function reminderModal(id) {
+  const r = find("invoices", id);
+  if (!r) return notice("Facture introuvable : actualisez la page.");
+  const done = Array.isArray(r.reminders) ? r.reminders.length : 0;
+  if (done >= 3) return notice("Le dernier rappel a déjà été fait pour cette facture.");
+  const level = done + 1;
+  const rest = Math.max(0, Math.round(((Number(r.amount) || 0) - (Number(r.paid) || 0)) * 100) / 100);
+  const c = find("clients", r.clientId);
+  const mail = !!window.SGOMailCenter?.addressFor?.(r.company);
+  modal(
+    `${REMINDER_NAMES[level - 1]} — facture ${r.id}`,
+    `<div class="reminder-box"><p><b>${esc(c?.name || "Client")}</b> doit encore <b>${money(rest)}</b> sur la facture ${esc(r.id)}, échue le ${date(r.due)}.</p>
+      <p class="muted">Le rappel reprend la facture avec, en tête, « ${esc(REMINDER_NAMES[level - 1])} » et un court texte demandant le paiement sous 10 jours${level === 3 ? " (en annonçant, sans paiement, une procédure de recouvrement)" : ""}, et le bulletin QR du montant restant.</p>
+      <div class="form-actions reminder-actions">
+        ${mail ? `<button type="button" class="btn primary" data-mail-send="invoices:${esc(r.id)}" data-mail-reminder="${level}">${uiIcon("mail")}<span>Envoyer le rappel par e-mail</span></button>` : ""}
+        ${btn("Télécharger le PDF du rappel", "invoice-reminder-pdf", `${r.id}:${level}`, mail ? "secondary" : "primary")}
+      </div>
+      <p class="muted">${mail ? "Envoyé par e-mail, le rappel est noté tout seul sur la facture." : "Envoyez le PDF au client (e-mail ou poste), puis notez-le ci-dessous."}</p>
+      <div class="form-actions">${btn("Noter : envoyé par e-mail", "invoice-reminder-note", `${r.id}:email`)}${btn("Noter : envoyé par la poste", "invoice-reminder-note", `${r.id}:post`)}</div></div>`,
+  );
+}
 function documentView(k, r, { payment, client: c, issuer: co }) {
   const id = r.id;
   const quote = k === "quotes";
@@ -4487,6 +4533,9 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
   const remaining = Math.max(0, Math.round(((Number(r.amount) || 0) - (Number(r.paid) || 0)) * 100) / 100);
   const depositDue = quote ? quoteDepositDue(r) : 0;
   const payable = (!quote && !draft && r.status !== "Payée" && remaining > 0) || depositDue > 0;
+  // An invoice past its due date and still to be paid: its reminders (1st, 2nd, last).
+  const overdue = !quote && !draft && remaining > 0 && !!r.due && r.due < today();
+  const reminders = Array.isArray(r.reminders) ? r.reminders : [];
   // An issued (or refused) quote can be put back to draft to change it.
   const reopenable = quote && finance && ["Émise", "Refusé"].includes(r.status) && !r.invoiceId && !(Number(r.depositPaid) > 0);
   const btnI = (label, action, target, kind = "secondary", icon = "") =>
@@ -4505,6 +4554,7 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
   if (finance && quote && r.status === "Accepté" && !r.invoiceId) main.push(btnI("Convertir en facture", "quote-convert", id, "primary", "receipt"));
   if (finance && quote && r.status === "Accepté") main.push(btnI(r.project ? "Ouvrir le chantier" : "Créer le chantier", "quote-project", id, "secondary", "folder"));
   if (finance && payable && !quote) main.push(btnI("Enregistrer un paiement", "invoice-payment", id, "primary", "check"));
+  if (finance && overdue && !r.archivedAt && reminders.length < 3) main.push(btnI(REMINDER_NAMES[reminders.length], "invoice-reminder", id, "secondary", "alert"));
   const pdfLabel = depositDue > 0 ? "PDF avec bulletin QR de l’acompte" : payable ? "PDF avec bulletin QR" : "Télécharger le PDF";
   const tools = [
     btnI(pdfLabel, "finance-pdf", k + ":" + id, main.length ? "secondary" : "primary", "download"),
@@ -4524,6 +4574,7 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
     quote && finance && depositDue > 0 ? `Le PDF du devis porte un bulletin QR pour l’acompte de ${money(depositDue)}. Le solde sera demandé par la facture.` : "",
     quote && finance && !draft && !(Number(r.depositPercent) > 0) && r.status === "Émise" ? "Ce devis ne demande pas d’acompte : pas de bulletin QR. Une fois accepté, « Convertir en facture » : la facture porte le bulletin QR." : "",
     !quote && draft && r.quoteId && (find("quotes", r.quoteId)?.depositPaid || 0) > 0 ? `Acompte de ${money(find("quotes", r.quoteId).depositPaid)} reçu sur le devis : il sera déduit à l’émission de la facture.` : "",
+    !quote && finance && reminders.length ? reminders.map((x) => `${REMINDER_NAMES[x.level - 1] || "Rappel"} le ${date(x.date)}${x.method === "email" ? " par e-mail" : x.method === "post" ? " par la poste" : ""}`).join(" · ") + (remaining > 0 && reminders.length >= 3 ? ". Dernier rappel fait : sans paiement, une procédure de recouvrement peut être engagée." : ".") : "",
   ].filter(Boolean);
 
   // The summary.
@@ -4536,7 +4587,7 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
   ];
   const paidPct = !quote && Number(r.amount) > 0 ? Math.max(0, Math.min(100, Math.round(((Number(r.paid) || 0) / Number(r.amount)) * 100))) : 0;
   const hero = `<header class="doc-hero">
-      <div class="doc-hero-tags"><span class="doc-kind">${quote ? "Devis" : "Facture"} ${esc(id)}</span>${Number(r.version) > 1 ? `<span class="doc-version">version ${esc(r.version)}</span>` : ""}${badge(r.status)}${r.archivedAt ? badge("Archivé") : ""}</div>
+      <div class="doc-hero-tags"><span class="doc-kind">${quote ? "Devis" : "Facture"} ${esc(id)}</span>${Number(r.version) > 1 ? `<span class="doc-version">version ${esc(r.version)}</span>` : ""}${badge(overdue ? "En retard" : r.status)}${r.archivedAt ? badge("Archivé") : ""}</div>
       <h3 class="doc-title">${esc(r.title || (quote ? "Devis" : "Facture"))}</h3>
       <p class="doc-client">${uiIcon("user")}<span>${esc(c?.name || "—")}</span></p>
       <div class="doc-figures">
@@ -4956,6 +5007,75 @@ async function employeePhoto(file) {
   } finally {
     bitmap.close();
   }
+}
+// « État du serveur »: backups, security settings, database and connections (e-mail, WhatsApp,
+// telephone, assistant), each with « OK » or what to do. Built from the server's own reports.
+// The last report shown: the page re-renders with it at once, and asks the server again only
+// after 30 seconds (or with « Actualiser »).
+let healthShown = { html: "", at: 0 };
+async function loadHealth(force = false) {
+  const box = $("healthPanel");
+  if (!box || (!force && Date.now() - healthShown.at < 30000 && healthShown.html)) return;
+  healthShown.at = Date.now();
+  const safe = (p) => api(p).catch((e) => ({ error: e.message || "Indisponible." }));
+  const [h, mail, wa, phone, ai] = await Promise.all([safe("server-health"), safe("mail/status"), safe("whatsapp/status"), safe("phone/admin"), safe("operations/p3/status")]);
+  if (!$("healthPanel")) return;
+  if (h.error) return void ($("healthPanel").innerHTML = `<p class="error">${esc(h.error)}</p>`);
+  const tag = (state) =>
+    ({ ok: '<span class="status ok">OK</span>', warn: '<span class="status warning">À faire</span>', bad: '<span class="status danger">Problème</span>', opt: '<span class="status neutral">Facultatif</span>' })[state];
+  const row = (state, label, detail = "", fix = "", action = "") =>
+    `<li class="health-row health-${state}"><div class="health-head">${tag(state)}<b>${esc(label)}</b></div>${detail ? `<p class="muted">${esc(detail)}</p>` : ""}${state !== "ok" && fix ? `<p class="health-fix${state === "opt" ? " health-fix-opt" : ""}">${esc(fix)}</p>` : ""}${action ? `<div class="health-action">${action}</div>` : ""}</li>`;
+  const card = (title, rows, extra = "") => `<section class="card health-card"><h3>${esc(title)}</h3><ul class="health-list">${rows.join("")}</ul>${extra}</section>`;
+  const when = (iso) => (iso ? new Date(iso).toLocaleString("fr-CH", { dateStyle: "short", timeStyle: "short" }) : "");
+  const size = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " Mo" : Math.max(1, Math.round(n / 1024)) + " Ko");
+  // Backups
+  const b = h.backups || {};
+  const ageH = b.last ? (Date.now() - Date.parse(b.last.at)) / 3600000 : Infinity;
+  const where = b.destination === "local" ? `dans le dossier deploy/local/backups du serveur (${b.keep} conservées)` : b.destination === "object-storage" ? "dans le stockage en ligne" : "";
+  const backupRows = [
+    b.destination === "none"
+      ? row("bad", "Sauvegardes automatiques", "Aucun emplacement de sauvegarde n’est configuré.", "Dans deploy/local/.env ou docker-compose : BACKUP_DIR=/app/backups (déjà prévu dans l’installation locale).")
+      : b.lastFailure
+        ? row("bad", "Dernière sauvegarde en échec", `${when(b.lastFailure.at)} : ${b.lastFailure.error}`, "Corrigez le point indiqué puis « Sauvegarder maintenant ».")
+        : row(ageH < 26 ? "ok" : "warn", "Sauvegarde automatique chaque jour", b.last ? `Dernière : ${when(b.last.at)} (${size(b.last.bytes)}), ${where}.` : `Aucune sauvegarde encore faite ${where}.`, "La première se fait dans l’heure qui suit le démarrage ; vous pouvez la lancer tout de suite."),
+    b.destination === "local"
+      ? row("warn", "Copie sur un autre disque", "Une sauvegarde sur le même disque ne protège pas d’une panne de ce disque.", "Copiez régulièrement le dossier deploy/local/backups sur un disque externe ou un NAS. Ces fichiers contiennent des données personnelles : gardez-les sur vos propres disques.")
+      : "",
+  ].filter(Boolean);
+  // Security
+  const sec = (h.security || []).map((c) => row(c.ok ? "ok" : c.optional ? "opt" : "warn", c.label, c.ok ? c.detail : c.detail, c.fix));
+  const a = h.admins || { total: 0, protected: 0 };
+  sec.push(row(a.total && a.protected >= a.total ? "ok" : "warn", "Comptes administrateurs protégés", `${a.protected} sur ${a.total} avec double authentification ou Face ID / empreinte.`, "Chaque administrateur : Gestion › Mon compte › Sécurité, activer la double authentification ou une clé d’accès."));
+  // Database
+  const d = h.database || {};
+  const dbRows = [
+    row(d.ok ? "ok" : "bad", "Base de données", d.ok ? "Connectée et à jour." : "La base ne répond pas correctement."),
+    row(d.persistent ? "ok" : "warn", "Base conservée sur le serveur", d.persistent ? "Les données restent après un redémarrage." : "", "DB_PERSISTENCE_CONFIRMED=true une fois la base durable vérifiée."),
+    row(d.errorsHealthy ? "ok" : "warn", "Erreurs du serveur", d.errorsHealthy ? "Aucune série d’erreurs ces 15 dernières minutes." : "Plusieurs erreurs récentes : voir Administration › Journal."),
+  ];
+  // Connections
+  const companies = (mail.companies || []).filter((c) => c.id !== "group");
+  const withMail = companies.filter((c) => c.address);
+  const mailRow = mail.error
+    ? row("warn", "E-mails (Gmail)", mail.error)
+    : row(withMail.length === companies.length && companies.length ? "ok" : withMail.length ? "warn" : "warn", "E-mails (Gmail) par entreprise", companies.map((c) => `${c.name} : ${c.address || "pas configurée"}`).join(" · "), "Pour chaque entreprise : une adresse Gmail avec un « mot de passe d’application », dans deploy/local/.env (SMTP_USER_… et SMTP_PASS_…), puis « Envoyer un e-mail de test » dans les réglages.", `<button type="button" class="btn secondary" data-mail-center>Réglages e-mail</button>`);
+  const waRow = wa.error || wa.access === false
+    ? row("opt", "WhatsApp", wa.error || "Accès non ouvert pour ce compte.")
+    : row(wa.connected ? "ok" : "warn", "WhatsApp du groupe", wa.connected ? `Relié${wa.me?.id ? " (+" + String(wa.me.id).replace(/\D/g, "") + ")" : ""}.` : "Pas encore relié.", "Communication › WhatsApp › « Afficher le QR code », à scanner avec le téléphone de l’entreprise.", `<button type="button" class="btn secondary" data-shortcut="whatsapp">Ouvrir WhatsApp</button>`);
+  const reg = phone.status?.registration;
+  const phoneRow = phone.error
+    ? row("opt", "Téléphone", phone.error)
+    : row(reg === "registered" ? "ok" : phone.operator?.host ? "warn" : "opt", "Téléphone (ligne de l’opérateur)", phone.operator?.host ? `Opérateur ${phone.operator.host} · ${(phone.lines || []).length} ligne(s) · ${{ registered: "connecté", rejected: "refusé par l’opérateur (identifiants à vérifier)", trying: "connexion en cours", "not-registering": "sans enregistrement" }[reg] || "central téléphonique injoignable"}.` : "Aucun opérateur réglé.", "Communication › Téléphone › Réglages : compte SIP de l’opérateur et une ligne par personne.", `<button type="button" class="btn secondary" data-shortcut="phone">Ouvrir le téléphone</button>`);
+  const aiRow = ai.error
+    ? row("opt", "Assistant IA", ai.error)
+    : row(ai.providerConfigured ? "ok" : "opt", "Assistant IA", ai.providerConfigured ? `Fournisseur : ${ai.provider}. Utilisé aujourd’hui : ${ai.usage?.today ?? 0}${ai.usage?.limit ? " / " + ai.usage.limit : ""}.` : "Pas de fournisseur IA configuré : les fonctions d’assistant (devis par la voix, point du jour rédigé…) restent désactivées.", "Dans deploy/local/.env : AI_API_URL, AI_MODEL et la clé AI_API_KEY du fournisseur choisi.");
+  healthShown.html =
+    `<p class="muted">Vérifié le ${esc(when(h.checkedAt))}.</p>` +
+    card("Sauvegardes", backupRows, `<div class="form-actions">${btn("Sauvegarder maintenant", "health-backup", "", "primary")}</div>`) +
+    card("Sécurité", sec) +
+    card("Connexions", [mailRow, waRow, phoneRow, aiRow]) +
+    card("Base de données", dbRows);
+  if ($("healthPanel")) $("healthPanel").innerHTML = healthShown.html;
 }
 async function loadAudit() {
   try {
@@ -5833,6 +5953,39 @@ document.addEventListener("click", async (e) => {
         `<input type="hidden" name="id" value="${esc(id)}">${expired ? `<p class="notice warning">Ce devis est expiré depuis le ${date(q.valid)}. Vous pouvez quand même enregistrer la réponse du client ; s’il accepte, vérifiez que les prix sont toujours valables.</p>` : ""}<label>Réponse<select name="status"><option>Accepté</option><option>Refusé</option></select></label>`,
         "Enregistrer la réponse reçue",
       );
+    } else if (a === "health-refresh") {
+      await loadHealth(true);
+    } else if (a === "health-backup") {
+      b.disabled = true;
+      try {
+        const out = await api("server-health/backup", {});
+        toast(`Sauvegarde faite (${Math.max(1, Math.round((out.bytes || 0) / 1024))} Ko).`);
+      } finally {
+        b.disabled = false;
+      }
+      await loadHealth(true);
+    } else if (a === "invoice-reminder") {
+      reminderModal(id);
+    } else if (a === "invoice-reminder-pdf") {
+      const [rid, level] = id.split(":");
+      const response = await fetch(`/api/state/finance/invoices/${encodeURIComponent(rid)}.pdf?qr=auto&reminder=${encodeURIComponent(level)}`, { credentials: "same-origin" });
+      if (!response.ok) throw new Error((await response.json()).error || "Téléchargement impossible.");
+      const qrProblem = decodeURIComponent(response.headers.get("X-QR-Problem") || "");
+      const url = URL.createObjectURL(await response.blob()),
+        link = document.createElement("a");
+      link.href = url;
+      link.download = `${rid}-rappel-${level}.pdf`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      if (qrProblem) notice("Rappel téléchargé sans bulletin QR : " + qrProblem);
+      else toast("PDF du rappel téléchargé. Une fois envoyé au client, notez-le sur la facture.");
+    } else if (a === "invoice-reminder-note") {
+      const [rid, method] = id.split(":");
+      const out = await mutate("invoice.reminder", { id: rid, method });
+      if (out) {
+        toast(`${REMINDER_NAMES[(out.reminders?.length || 1) - 1] || "Rappel"} noté sur la facture ${rid}.`);
+        documentModal("invoices", rid);
+      }
     } else if (a === "invoice-payment") {
       newForm("payments");
       $("f_invoice").value = id;
