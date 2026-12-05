@@ -22,31 +22,10 @@ const pool = new Pool({
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const existing = new Set(
-      (
-        await client.query(
-          "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'",
-        )
-      ).rows.map((x) => x.table_name),
-    );
-    for (const table of Object.keys(backup.tables))
-      if (!existing.has(table))
-        throw new Error("Target schema is missing table " + table);
-    const quotedTables = Object.keys(backup.tables)
-      .map((t) => '"' + t.replace(/"/g, '""') + '"')
-      .join(",");
-    if (quotedTables) await client.query("TRUNCATE " + quotedTables + " CASCADE");
-    for (const [table, rows] of Object.entries(backup.tables)) {
-      if (!rows.length) continue;
-      const quoted = '"' + table.replace(/"/g, '""') + '"';
-      await client.query(
-        `INSERT INTO ${quoted}
-         SELECT * FROM json_populate_recordset(NULL::${quoted}, $1::json)`,
-        [JSON.stringify(rows)],
-      );
-    }
+    const out = await require("../backup-service").restoreBackup(client, backup);
     await client.query("COMMIT");
-    console.log(JSON.stringify({ ok: true, tables: Object.keys(backup.tables).length }));
+    console.log(JSON.stringify({ ok: true, tables: out.tables, rows: out.rows, skipped: out.skipped }));
+    if (out.skipped.length) console.warn("Tables absent from the target database, not restored: " + out.skipped.join(", "));
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;

@@ -90,20 +90,22 @@
       reader.onerror = () => reject(new Error("Lecture du fichier impossible."));
       reader.readAsDataURL(file);
     });
-  async function openSendForm(kind, id) {
+  // reminder: 1, 2 or 3 to send a payment reminder of the invoice (its text and PDF) instead.
+  async function openSendForm(kind, id, reminder = 0) {
     const doc = (state()[kind] || []).find((x) => String(x.id) === String(id));
     if (!doc) return;
-    core().modal(`Envoyer ${kind === "quotes" ? "le devis" : "la facture"} ${doc.id}`, '<p class="muted">Préparation…</p>');
+    const reminderName = ["1er rappel", "2e rappel", "Dernier rappel"][reminder - 1];
+    core().modal(reminderName ? `Envoyer le ${reminderName.toLowerCase()} — facture ${doc.id}` : `Envoyer ${kind === "quotes" ? "le devis" : "la facture"} ${doc.id}`, '<p class="muted">Préparation…</p>');
     let draft;
     try {
-      draft = await core().api(`mail/draft/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`);
+      draft = await core().api(`mail/draft/${encodeURIComponent(kind)}/${encodeURIComponent(id)}${reminderName ? "?reminder=" + reminder : ""}`);
     } catch (error) {
       document.getElementById("modalBody").innerHTML = `<p class="error">${esc(error.message || "Préparation impossible.")}</p>`;
       return;
     }
     const unpaid = kind === "invoices" && doc.status !== "Payée";
     const company = (state().companies || []).find((c) => String(c.id) === String(doc.company));
-    document.getElementById("modalBody").innerHTML = `<form id="mailSendForm" class="mail-form" data-kind="${esc(kind)}" data-id="${esc(doc.id)}" data-company="${esc(doc.company)}">
+    document.getElementById("modalBody").innerHTML = `<form id="mailSendForm" class="mail-form" data-kind="${esc(kind)}" data-id="${esc(doc.id)}" data-company="${esc(doc.company)}" data-reminder="${reminderName ? reminder : ""}">
         <p class="muted">Envoyé depuis <b>${esc(draft.from)}</b>, mis en page avec le logo de ${esc(company?.name || "l’entreprise")}${draft.bcc ? `, copie cachée à ${esc(draft.bcc)}` : ""}. Le PDF est joint${unpaid ? " avec le bulletin QR" : ""}.</p>
         ${
           (draft.emails || []).length > 1
@@ -393,7 +395,7 @@
     const send = event.target.closest("[data-mail-send]");
     if (send) {
       const [kind, id] = send.dataset.mailSend.split(":");
-      return openSendForm(kind, id);
+      return openSendForm(kind, id, Number(send.dataset.mailReminder) || 0);
     }
     if (event.target.closest("[data-mail-center]")) return openCenter();
     if (event.target.closest("[data-mail-portal]")) return openPortal();
@@ -576,9 +578,12 @@
         qr: form.elements.qr ? form.elements.qr.checked : undefined,
         documentIds: [...form.querySelectorAll("[name=documentIds]:checked")].map((x) => x.value),
         uploads,
+        ...(form.dataset.reminder ? { reminder: Number(form.dataset.reminder) } : {}),
       });
+      // A reminder that went out is noted on the invoice (1st, 2nd, last).
+      if (out.reminder) await core().mutate("invoice.reminder", { id: form.dataset.id, method: "email" });
       core().closeModal(true);
-      core().toast(`${form.dataset.kind === "quotes" ? "Devis envoyé" : "Facture envoyée"} à ${out.to}${out.attachments > 1 ? ` (${out.attachments} pièces jointes)` : ""}.`);
+      core().toast(out.reminder ? `Rappel envoyé à ${out.to} et noté sur la facture.` : `${form.dataset.kind === "quotes" ? "Devis envoyé" : "Facture envoyée"} à ${out.to}${out.attachments > 1 ? ` (${out.attachments} pièces jointes)` : ""}.`);
     } catch (e) {
       error.textContent = e.message || "Envoi impossible.";
     } finally {

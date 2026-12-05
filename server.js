@@ -98,6 +98,7 @@ function createApp(db = pool) {
   app.use("/api/moving", require("./moving-routes").routes(db));
   app.use("/api/surveys", require("./survey-routes").routes(db));
   app.use("/api/layout", require("./layout-routes").routes(db));
+  app.use("/api/server-health", require("./health-routes").routes(db));
   app.use("/api/reviews-public", require("./review-routes").publicRoutes(db));
   app.use("/api/reviews", require("./review-routes").routes(db));
   app.use("/api/pro", require("./pro-routes").routes(db));

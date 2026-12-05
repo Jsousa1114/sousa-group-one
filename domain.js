@@ -2133,6 +2133,20 @@ function applyCommand(
     ];
     q.depositPaid = fromCents(total);
     result = q;
+  } else if (action === "invoice.reminder") {
+    // A payment reminder for an issued invoice still to be paid: 1st, 2nd, then the last one. Kept on
+    // the invoice (date, who, how it went out) so everyone sees where the follow-up stands.
+    const r = ref(d, "invoices", p.id);
+    if (!privileged(u, FIN) || !canFinance(d, u, r)) fail("Accès refusé.", 403);
+    if (r.status === "Brouillon") fail("Émettez la facture avant de faire un rappel.");
+    if (r.archivedAt) fail("Cette facture est archivée.");
+    if (Math.round((Number(r.amount) || 0) * 100) - Math.round((Number(r.paid) || 0) * 100) <= 0)
+      fail("Cette facture est payée : pas de rappel.");
+    const reminders = Array.isArray(r.reminders) ? r.reminders : [];
+    if (reminders.length >= 3) fail("Le dernier rappel a déjà été fait pour cette facture.");
+    const method = ["pdf", "email", "post"].includes(p.method) ? p.method : "pdf";
+    r.reminders = [...reminders, { level: reminders.length + 1, date: p.date ? iso(p.date) : zurichDay(now), method, by: u.id, createdAt: now }];
+    result = r;
   } else if (action === "invoice.issue" || action === "quote.issue") {
     const k = action.startsWith("invoice") ? "invoices" : "quotes",
       r = ref(d, k, p.id);

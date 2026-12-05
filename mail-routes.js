@@ -91,14 +91,22 @@ function financeParts(state, kind, document) {
 }
 // With fallback, an invoice whose QR slip cannot be produced (missing IBAN or address)
 // is still sent, without the slip; otherwise the reason is reported to the person.
-async function financePdf(kind, document, issuer, customer, qr, { fallback = false } = {}) {
+async function financePdf(kind, document, issuer, customer, qr, { fallback = false, reminder = 0 } = {}) {
   const { renderPDF } = require("./finance-pdf");
   try {
-    return await renderPDF(document, kind, issuer, customer, qr);
+    return await renderPDF(document, kind, issuer, customer, qr, { reminder });
   } catch (error) {
     if (!qr || !fallback || !(error?.status < 500)) throw error;
-    return renderPDF(document, kind, issuer, customer, false);
+    return renderPDF(document, kind, issuer, customer, false, { reminder });
   }
+}
+// The level of a payment reminder asked for (1st, 2nd, last), only for an invoice still to be paid.
+function reminderLevel(kind, document, value) {
+  const level = /^[123]$/.test(String(value ?? "")) ? Number(value) : 0;
+  if (!level) return 0;
+  if (kind !== "invoices" || document.status === "Brouillon" || !(remainingOf(document) > 0))
+    D.fail("Pas de rappel pour ce document : la facture n’est pas émise ou elle est déjà payée.");
+  return level;
 }
 // The company as the mail account lookup needs it (id, name, code): accounts are saved under
 // the company's name ("Sousa Moving" → SMTP_USER_MOVING) or its id.
@@ -273,14 +281,14 @@ async function processEmailAutomations(db, now = new Date()) {
     }
     if (
       await attempt(invoice.company, async () => {
-        const pdf = await financePdf("invoices", invoice, issuer, customer, true, { fallback: true });
+        const pdf = await financePdf("invoices", invoice, issuer, customer, true, { fallback: true, reminder: stage });
         await deliver(db, state, {
           entry,
           to: customer.email,
           companyId: invoice.company,
           template: "reminder" + stage,
           values: documentValues("invoices", invoice, issuer, customer),
-          attachments: [{ filename: `${invoice.id}.pdf`, content: pdf, contentType: "application/pdf" }],
+          attachments: [{ filename: `${invoice.id}-rappel-${stage}.pdf`, content: pdf, contentType: "application/pdf" }],
           replyTo: replyToFor(issuer),
           button: await portalButton(db, null, invoice.clientId, "invoices"),
         });
@@ -590,7 +598,8 @@ function routes(db) {
       if (!document) D.fail("Document introuvable.", 404);
       const { issuer, customer } = financeParts(view, kind, document);
       const settings = await MS.getSettings(db, document.company);
-      const template = kind === "quotes" ? "quote" : "invoice";
+      const reminder = reminderLevel(kind, document, req.query.reminder);
+      const template = reminder ? "reminder" + reminder : kind === "quotes" ? "quote" : "invoice";
       const values = { entreprise: issuer?.name || "", ...documentValues(kind, document, issuer, customer) };
       const documents = (view.documents || [])
         .filter((d) => !d.deletedAt && ((document.project && D.same(d.project, document.project)) || (d.clientId && D.same(d.clientId, document.clientId))))
@@ -634,22 +643,24 @@ function routes(db) {
       const to = [...new Set(wanted.map((a) => a.trim()))].join(", ");
       // An invoice's slip, or the deposit slip of a quote that asks for one.
       const qr = req.body?.qr !== false && (kind === "invoices" ? document.status !== "Payée" : D.quoteDepositDue(document) > 0);
-      const pdf = await financePdf(kind, document, issuer, customer, qr, { fallback: kind === "quotes" });
+      const reminder = reminderLevel(kind, document, req.body?.reminder);
+      const pdf = await financePdf(kind, document, issuer, customer, qr, { fallback: kind === "quotes", reminder });
       const extra = await extraAttachments(db, data, req.user, req.body?.documentIds, req.body?.uploads);
       await deliver(db, view, {
-        entry: { company: document.company, kind: kind === "quotes" ? "quote" : "invoice", entityType: kind, entityId: document.id, createdBy: req.user.id },
+        // A reminder is logged like the automatic ones: the same stage is then not sent twice.
+        entry: { company: document.company, kind: reminder ? "reminder-" + reminder : kind === "quotes" ? "quote" : "invoice", entityType: kind, entityId: document.id, createdBy: req.user.id },
         to,
         companyId: document.company,
-        template: kind === "quotes" ? "quote" : "invoice",
+        template: reminder ? "reminder" + reminder : kind === "quotes" ? "quote" : "invoice",
         values: documentValues(kind, document, issuer, customer),
         subject: text(req.body?.subject, 200) || undefined,
         body: text(req.body?.text, 8000) || undefined,
-        attachments: [{ filename: `${document.id}.pdf`, content: pdf, contentType: "application/pdf" }, ...extra],
+        attachments: [{ filename: `${document.id}${reminder ? "-rappel-" + reminder : ""}.pdf`, content: pdf, contentType: "application/pdf" }, ...extra],
         replyTo: replyToFor(issuer),
         button: req.body?.portal === false ? null : await portalButton(db, req, document.clientId, kind),
         sender: req.body?.signed === false ? "" : req.user.name || "",
       });
-      res.json({ ok: true, to, from: mailer.sender(account)?.address || "", attachments: 1 + extra.length });
+      res.json({ ok: true, to, from: mailer.sender(account)?.address || "", attachments: 1 + extra.length, reminder });
     }),
   );
 

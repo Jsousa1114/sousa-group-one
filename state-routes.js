@@ -98,6 +98,9 @@ function routes(db) {
         kind === "invoices"
           ? document.status !== "Brouillon" && Number(document.amount) > Number(document.paid || 0)
           : D.quoteDepositDue(document) > 0;
+      // A payment reminder (« ?reminder=1|2|3 ») for an issued invoice that is still to be paid.
+      const reminder = kind === "invoices" && /^[123]$/.test(String(req.query.reminder || "")) ? Number(req.query.reminder) : 0;
+      if (reminder && !payable) D.fail("Pas de rappel pour cette facture : elle n’est pas émise ou elle est déjà payée.");
       let buffer, qrProblem = "";
       if (req.query.qr === "auto") {
         if (!payable)
@@ -117,13 +120,13 @@ function routes(db) {
                 : "Cette facture est entièrement payée : plus de bulletin QR à payer.";
         else
           try {
-            buffer = await renderPDF(document, kind, issuer, customer, true);
+            buffer = await renderPDF(document, kind, issuer, customer, true, { reminder });
           } catch (error) {
             if (!(error?.status < 500)) throw error;
             qrProblem = error.message;
           }
       }
-      buffer ||= await renderPDF(document, kind, issuer, customer, req.query.qr === "1");
+      buffer ||= await renderPDF(document, kind, issuer, customer, req.query.qr === "1", { reminder });
       if (qrProblem) res.set("X-QR-Problem", encodeURIComponent(qrProblem));
       if (req.path.endsWith(".eml")) {
         if (!D.privileged(req.user, D.FIN) || document.status === "Brouillon")
@@ -174,7 +177,7 @@ function routes(db) {
       res
         .set({
           "Content-Type": "application/pdf",
-          "Content-Disposition": `attachment; filename="${encodeURIComponent(document.id)}.pdf"`,
+          "Content-Disposition": `attachment; filename="${encodeURIComponent(document.id)}${reminder ? "-rappel-" + reminder : ""}.pdf"`,
         })
         .send(buffer);
     }),

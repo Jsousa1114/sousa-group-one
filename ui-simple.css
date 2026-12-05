@@ -1158,3 +1158,18 @@ label.qq-mode { position: relative; }
   .hc-size { grid-column:1; }
   .hc-move { grid-column:2; grid-row:1 / span 2; flex-direction:column; }
 }
+
+/* « État du serveur »: one card per subject, one line per point, what to do when it is not OK. */
+.health-card { margin-bottom:18px; }
+.health-card h3 { margin:0 0 12px; }
+.health-list { list-style:none; margin:0; padding:0; display:grid; gap:10px; }
+.health-row { padding:12px 14px; border:1px solid var(--border); border-radius:12px; background:var(--soft); }
+.health-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.health-row p { margin:6px 0 0; }
+.health-fix { font-size:.92rem; }
+.health-fix::before { content:"À faire : "; font-weight:600; }
+.health-action { margin-top:10px; }
+/* The reminder window of an invoice. */
+.reminder-box p { margin:0 0 12px; }
+.reminder-actions { margin:6px 0 10px; }
+.health-fix-opt::before { content:"Si besoin : "; }

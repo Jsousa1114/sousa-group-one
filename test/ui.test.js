@@ -127,7 +127,7 @@ const SECTION_OF = {
   quotes: "money", invoices: "money", payments: "money", expenses: "money",
   inventory: "stock", tools: "stock", vehicles: "stock", suppliers: "stock",
   pro: "manage", pilotage: "manage", reports: "manage", advanced: "manage", settings: "manage",
-  companies: "admin", users: "admin", audit: "admin",
+  companies: "admin", users: "admin", audit: "admin", health: "admin",
 };
 function click(h, selector) {
   const d = h.w.document;

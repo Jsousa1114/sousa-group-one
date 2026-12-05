@@ -194,26 +194,30 @@ need to be registered again. Password authentication is independent from that.
 
 ## 9. Daily local backup
 
-The application can create a compressed logical backup. The compose file maps
-`/app/backups` to `deploy/local/backups`.
+The application makes a compressed logical backup **by itself once a day** into
+`/app/backups`, which the compose file maps to `deploy/local/backups` on the server.
+The 30 most recent are kept (`BACKUP_KEEP` in `.env` to change it). Administration ›
+« État du serveur » shows the last backup and has a « Sauvegarder maintenant » button.
 
-Test it:
+The folder must be writable by the application (user 1000 in the container):
 
 ```bash
-docker compose --env-file deploy/local/.env \
-  -f deploy/local/docker-compose.yml exec -T app npm run backup
-
-ls -lh deploy/local/backups
+mkdir -p deploy/local/backups
+sudo chown -R 1000:1000 deploy/local/backups
 ```
 
-Example root cron entry for 02:15 every day:
+A backup on the same physical disk is not enough for disaster recovery. Copy the backup
+folder regularly to a NAS, another machine or an external disk. The files contain personal
+data: keep them on your own disks.
 
-```cron
-15 2 * * * cd /opt/sousa-group-one && docker compose --env-file deploy/local/.env -f deploy/local/docker-compose.yml exec -T app npm run backup >> /var/log/sgo-backup.log 2>&1
+To test a restore, put a backup back into a **separate, empty** database (never the
+production one), after `migrate` has created the tables:
+
+```bash
+RESTORE_DATABASE_URL=postgresql://... node scripts/restore-backup.js deploy/local/backups/sgo-....json.gz --confirm-restore
 ```
 
-A backup on the same physical disk is not enough for disaster recovery. Replicate the
-backup folder to a NAS, another machine or encrypted cloud/object storage.
+Tables are restored parents first, and the id counters continue after the restored rows.
 
 ## 10. Updating the app later
 
