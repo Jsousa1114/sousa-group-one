@@ -244,6 +244,36 @@ async function effectivePermissionKeys(db, user) {
 async function hasPermission(db, user, key) {
   return (await effectivePermissionKeys(db, user)).includes(key);
 }
+// An invoice or a quote put in the trash: refused when money is recorded on it (or, for a quote,
+// once accepted or invoiced); an invoice frees its quote (to be invoiced again) and its job.
+function financeToTrash(data, kind, record, reason) {
+  if (kind === "invoices") {
+    if ((data.payments || []).some((pay) => same(pay.invoice, record.id) && !pay.deletedAt))
+      D.fail("Des paiements ou un avoir sont enregistrés sur cette facture : supprimez-les d’abord (Finances › Paiements), ou faites un avoir.");
+    if ((record.status !== "Brouillon" || record.reopenedAt) && reason.length < 3) D.fail("Indiquez pourquoi cette facture émise est supprimée.");
+    record.deleteReason = reason || undefined;
+    const quote = record.quoteId && (data.quotes || []).find((q) => same(q.id, record.quoteId));
+    if (quote && same(quote.invoiceId, record.id)) delete quote.invoiceId;
+    const project = record.project && (data.projects || []).find((x) => same(x.id, record.project));
+    if (project) project.invoiceIds = (project.invoiceIds || []).filter((x) => !same(x, record.id));
+  } else {
+    if (record.status === "Accepté") D.fail("Un devis accepté est lié à un chantier : archivez-le plutôt.");
+    if (record.invoiceId) D.fail("Ce devis a une facture : supprimez d’abord la facture.");
+    if (Number(record.depositPaid) > 0) D.fail("Un acompte a été reçu sur ce devis : il ne peut pas être supprimé.");
+    record.deleteReason = reason || undefined;
+  }
+}
+// An invoice back from the trash takes its place again on its quote and its job.
+function financeFromTrash(data, record) {
+  const quote = record.quoteId && (data.quotes || []).find((q) => same(q.id, record.quoteId));
+  if (quote) {
+    if (quote.invoiceId && !same(quote.invoiceId, record.id)) D.fail(`Le devis ${quote.id} a déjà une autre facture (${quote.invoiceId}) : cette facture ne peut pas être restaurée.`);
+    quote.invoiceId = record.id;
+  }
+  const project = record.project && (data.projects || []).find((x) => same(x.id, record.project));
+  if (project && !(project.invoiceIds || []).some((x) => same(x, record.id))) project.invoiceIds = [...(project.invoiceIds || []), record.id];
+  delete record.deleteReason;
+}
 async function requirePermission(db, user, key, message = "Permission requise.") {
   if (!(await hasPermission(db, user, key))) D.fail(message, 403);
 }
@@ -759,11 +789,14 @@ function routes(db) {
       const visible = D.viewState(data, user)[kind] || [];
       if (!visible.some((x) => same(x.id, id))) D.fail("Accès refusé.", 403);
       if (record.company && !companyAllowed(user, record.company)) D.fail("Entreprise non autorisée.", 403);
+      // Quotes and invoices: the same rules as everywhere else, and the reason is kept.
+      const reason = String(req.body?.reason || "").trim().slice(0, 300);
+      if (kind === "invoices" || kind === "quotes") financeToTrash(data, kind, record, reason);
       const deletedAt = new Date().toISOString();
       record.deletedAt = deletedAt;
       record.deletedBy = user.id;
       const trashId = randomUUID();
-      const label = String(record.name || record.title || record.plate || record.id || id).slice(0, 250);
+      const label = (kind === "invoices" || kind === "quotes" ? `${record.id} · ${record.title || ""}${reason ? " — " + reason : ""}` : String(record.name || record.title || record.plate || record.id || id)).slice(0, 250);
       await client.query(
         `INSERT INTO pro_trash(id,entity_type,entity_id,company,label,snapshot,deleted_by,deleted_at,purge_after)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
@@ -792,6 +825,7 @@ function routes(db) {
         delete record.deletedBy;
         collection.push(record);
       }
+      if (trash.entity_type === "invoices") financeFromTrash(data, record);
       await client.query("UPDATE pro_trash SET restored_at=NOW(),restored_by=$1 WHERE id=$2", [user.id, trash.id]);
       return { data, changed: [trash.entity_type], result: { id: trash.entity_id, kind: trash.entity_type }, audit: { trashId: trash.id, kind: trash.entity_type, id: trash.entity_id } };
     });
