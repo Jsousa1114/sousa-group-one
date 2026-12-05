@@ -4612,7 +4612,8 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
     quote && finance && depositDue > 0 ? `Le PDF du devis porte un bulletin QR pour l’acompte de ${money(depositDue)}. Le solde sera demandé par la facture.` : "",
     quote && finance && !draft && !(Number(r.depositPercent) > 0) && r.status === "Émise" ? "Ce devis ne demande pas d’acompte : pas de bulletin QR. Une fois accepté, « Convertir en facture » : la facture porte le bulletin QR." : "",
     !quote && draft && r.quoteId && (find("quotes", r.quoteId)?.depositPaid || 0) > 0 ? `Acompte de ${money(find("quotes", r.quoteId).depositPaid)} reçu sur le devis : il sera déduit à l’émission de la facture.` : "",
-    !quote && finance && reminders.length ? reminders.map((x) => `${REMINDER_NAMES[x.level - 1] || "Rappel"} le ${date(x.date)}${x.method === "email" ? " par e-mail" : x.method === "post" ? " par la poste" : ""}`).join(" · ") + (remaining > 0 && reminders.length >= 3 ? ". Dernier rappel fait : sans paiement, une procédure de recouvrement peut être engagée." : ".") : "",
+    !quote && finance && reminders.length ? reminders.map((x) => `${REMINDER_NAMES[x.level - 1] || "Rappel"} le ${date(x.date)}${x.method === "email" ? " par e-mail" : x.method === "post" ? " par la poste" : ""}`).join(" · ") : "",
+    !quote && finance && remaining > 0 && reminders.length >= 3 ? "Dernier rappel fait : sans paiement, une procédure de recouvrement peut être engagée." : "",
   ].filter(Boolean);
 
   // The summary.

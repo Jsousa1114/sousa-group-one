@@ -12,7 +12,13 @@
   let pending = null,
     observer = null;
   const SKIP = "script,style,textarea,code,pre,[contenteditable=''],[contenteditable='true'],[translate='no'],.notranslate,.prewrap,.wa-text,.ph-bubble";
-  const ATTRS = ["title", "placeholder", "aria-label", "alt"];
+  // data-label: the column name shown before each value when a table becomes cards on a phone;
+  // data-placeholder: the hint of the e-mail editor.
+  const ATTRS = ["title", "placeholder", "aria-label", "alt", "data-label", "data-placeholder"];
+  // Labels of a text field (its placeholder, its name for screen readers) are the app's own words;
+  // only what is around what people wrote is left alone.
+  const ATTR_SKIP = "script,style,code,pre,[translate='no'],.notranslate,.prewrap,.wa-text,.ph-bubble";
+  const EDITABLE = "[contenteditable=''],[contenteditable='true']";
 
   function language() {
     let lang = window.SGOAccountPreferences?.language;
@@ -50,12 +56,80 @@
       return inner == null ? raw : raw.replace(v, inner);
     });
   }
+  // A date written in French words (« samedi 5 décembre », « lundi », « sam. 5 déc. 2026 à 10:00 »,
+  // « Sam 05.12.2026 »), written before the language was known, sent by the server, or written in
+  // French because the browser has no calendar names for the language: in the language of L.
+  const FR_DAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+  const FR_DAYS_SHORT = ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"];
+  const FR_MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+  const FR_MONTHS_SHORT = ["janv", "févr", "mars", "avr", "mai", "juin", "juil", "août", "sept", "oct", "nov", "déc"];
+  const WD = `(${FR_DAYS.join("|")}|(?:${FR_DAYS_SHORT.join("|")})\\.?)`;
+  const MO = `(${FR_MONTHS.join("|")}|(?:${FR_MONTHS_SHORT.join("|")})\\.?)`;
+  const WORD_DATE = new RegExp(`^(?:${WD}(?:,? |$))?(?:(\\d{1,2})(?:er)? ${MO}(?: (\\d{4}))?(?: à (\\d{1,2}):(\\d{2}))?)?$`, "i");
+  const WEEKDAY_FIGURES = new RegExp(`^${WD} (\\d{2}\\.\\d{2}(?:\\.\\d{4})?)$`, "i");
+  // Calendar names for a language some browsers do not know.
+  const OWN = {
+    sq: {
+      days: ["e diel", "e hënë", "e martë", "e mërkurë", "e enjte", "e premte", "e shtunë"],
+      daysShort: ["Die", "Hën", "Mar", "Mër", "Enj", "Pre", "Sht"],
+      months: ["janar", "shkurt", "mars", "prill", "maj", "qershor", "korrik", "gusht", "shtator", "tetor", "nëntor", "dhjetor"],
+      monthsShort: ["jan", "shk", "mar", "pri", "maj", "qer", "korr", "gush", "sht", "tet", "nën", "dhj"],
+      at: "në",
+    },
+  };
+  const known = {};
+  const intlKnows = (lang) => (known[lang] ??= Intl.DateTimeFormat.supportedLocalesOf([lang]).length > 0);
+  const frIndex = (word, long, short) => {
+    const w = word.toLowerCase().replace(/\.$/, "");
+    return long.includes(w) ? long.indexOf(w) : short.indexOf(w);
+  };
+  function wordDate(L, key) {
+    if (!L.lang) return null;
+    const cap = (s) => (/^[A-ZÀ-Ý]/.test(key) ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+    const own = !intlKnows(L.lang) && OWN[L.lang];
+    const f = WEEKDAY_FIGURES.exec(key);
+    if (f) {
+      const day = wordDate(L, f[1]);
+      return day && day + " " + f[2];
+    }
+    const m = WORD_DATE.exec(key);
+    if (!m || (!m[1] && !m[3])) return null;
+    const weekday = m[1] ? frIndex(m[1], FR_DAYS, FR_DAYS_SHORT) : -1;
+    const shortDay = !!m[1] && !FR_DAYS.includes(m[1].toLowerCase()),
+      shortMonth = !!m[3] && !FR_MONTHS.includes(m[3].toLowerCase());
+    if (!m[3]) {
+      // a weekday alone: a date that falls on it (4 January 2026 is a Sunday)
+      let out = own ? (shortDay ? own.daysShort : own.days)[weekday] : new Intl.DateTimeFormat(L.lang + "-CH", { weekday: shortDay ? "short" : "long", timeZone: "UTC" }).format(new Date(Date.UTC(2026, 0, 4 + weekday, 12)));
+      if (shortDay && !m[1].endsWith(".")) out = out.replace(/\.$/, "");
+      return cap(out);
+    }
+    const month = frIndex(m[3], FR_MONTHS, FR_MONTHS_SHORT),
+      day = +m[2],
+      now = new Date().getUTCFullYear();
+    // Without a year, the one where that day falls on the weekday written (this year first).
+    const years = m[4] ? [+m[4]] : [now, now + 1, now - 1];
+    const year = years.find((y) => weekday < 0 || new Date(Date.UTC(y, month, day, 12)).getUTCDay() === weekday) ?? years[0];
+    const time = m[5] ? m[5].padStart(2, "0") + ":" + m[6] : "";
+    if (own) {
+      const date = `${day} ${(shortMonth ? own.monthsShort : own.months)[month]}${m[4] ? " " + year : ""}`;
+      const wd = weekday < 0 ? "" : (shortDay ? own.daysShort : own.days)[weekday] + ", ";
+      return cap(wd + date + (time ? ` ${own.at} ${time}` : ""));
+    }
+    const opts = { timeZone: "UTC", day: "numeric", month: shortMonth ? "short" : "long" };
+    if (m[4]) opts.year = "numeric";
+    if (m[1]) opts.weekday = shortDay ? "short" : "long";
+    if (time) Object.assign(opts, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    return cap(new Intl.DateTimeFormat(L.lang + "-CH", opts).format(new Date(Date.UTC(year, month, day, m[5] ? +m[5] : 12, m[5] ? +m[6] : 0))));
+  }
+
   // The translation of one French text (whitespace already tidied), or null.
   function lookup(L, key, depth = 0) {
     if (!key || !/[A-Za-zÀ-ÿ]/.test(key)) return null;
     const hit = L.dict[key];
     if (hit !== undefined) return hit;
     if (depth === 0 && L.cache.has(key)) return L.cache.get(key);
+    const date = wordDate(L, key);
+    if (date) return date;
     let out = null,
       dot = false;
     for (const p of L.patterns) {
@@ -114,7 +188,7 @@
     doneText.set(node, node.nodeValue);
   }
   function translateAttrs(el) {
-    if (el.closest(SKIP)) return;
+    if (el.closest(ATTR_SKIP) || el.parentElement?.closest(EDITABLE)) return;
     let done = doneAttr.get(el);
     for (const name of ATTRS) {
       const v = el.getAttribute(name);
@@ -138,7 +212,7 @@
     let node;
     while ((node = walker.nextNode())) translateText(node);
     if (root.nodeType === 1) translateAttrs(root);
-    for (const el of root.querySelectorAll?.("[title],[placeholder],[aria-label],[alt],input[type=button],input[type=submit]") || []) translateAttrs(el);
+    for (const el of root.querySelectorAll?.("[title],[placeholder],[aria-label],[alt],[data-label],[data-placeholder],input[type=button],input[type=submit]") || []) translateAttrs(el);
   }
   function translateAll() {
     if (document.body) translateTree(document.body);
@@ -175,7 +249,7 @@
       .then((json) => {
         if (!json) return;
         const patterns = (json.patterns || []).map(compile).filter(Boolean).sort((a, b) => b.lit.length - a.lit.length || b.size - a.size);
-        data[lang] = { dict: json.strings || {}, patterns, cache: new Map() };
+        data[lang] = { lang, dict: json.strings || {}, patterns, cache: new Map() };
         if (language() === lang) translateAll();
       })
       .catch(() => {})
@@ -188,9 +262,12 @@
   // Dates written in words (« samedi 5 décembre ») in the chosen language; dates in figures stay
   // as they are (the code reads some of them back).
   const wordy = (o) => !!o && (o.weekday || o.era || /^(long|short|narrow)$/.test(o.month || "") || /^(full|long|medium)$/.test(o.dateStyle || ""));
+  // A browser without calendar names for the language writes the date in French, and the screen
+  // translation then writes it with the application's own names (see wordDate).
   const locale = (l, o) => {
     const lang = language();
-    return lang !== "fr" && wordy(o) && (l == null || /^fr\b/i.test(String(l))) ? lang + "-CH" : l;
+    if (lang === "fr" || !wordy(o) || (l != null && !/^fr\b/i.test(String(l)))) return l;
+    return intlKnows(lang) ? lang + "-CH" : "fr-CH";
   };
   for (const name of ["toLocaleDateString", "toLocaleString"]) {
     const orig = Date.prototype[name];
