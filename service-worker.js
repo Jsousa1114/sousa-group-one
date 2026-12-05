@@ -1,9 +1,10 @@
 "use strict";
 
-const STATIC_CACHE = "sgo-shell-2026-12-05-fa2",
+const STATIC_CACHE = "sgo-shell-2026-12-05-fa3",
   STATIC_ASSETS = [
     "/",
     "/index.html",
+    "/i18n.js",
     "/styles.css",
     "/app.js",
     "/mail-center.js",
@@ -121,6 +122,7 @@ self.addEventListener("fetch", (event) => {
 
   if (
     /\.(?:js|css|png|svg|webmanifest)$/.test(url.pathname) ||
+    /^\/i18n\/[a-z]{2}\.json$/.test(url.pathname) ||
     STATIC_ASSETS.includes(url.pathname)
   ) {
     event.respondWith(
@@ -134,7 +136,7 @@ self.addEventListener("fetch", (event) => {
           .catch(() => null);
         // Executable assets must match the latest HTML after a deployment.
         // Retain the cached copy only when the network is unavailable.
-        if (/\.(?:js|css|webmanifest)$/.test(url.pathname))
+        if (/\.(?:js|css|webmanifest|json)$/.test(url.pathname))
           return (await network) || cached || Response.error();
         return cached || (await network) || Response.error();
       }),

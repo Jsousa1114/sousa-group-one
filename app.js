@@ -18,6 +18,11 @@ const money = (n) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(Number(n) || 0);
+// « Lun » … « Dim » in the language of the screen (the browser writes the day, i18n.js picks the language).
+const weekdayShort = (d) => {
+  const w = new Date(String(d).slice(0, 10) + "T12:00:00").toLocaleDateString("fr-CH", { weekday: "short" }).replace(/\.$/, "");
+  return w.charAt(0).toUpperCase() + w.slice(1);
+};
 const date = (v) => {
   if (!v) return "—";
   const value = new Date(v.length === 10 ? v + "T12:00:00" : v);
@@ -1773,7 +1778,7 @@ function planningView() {
   const modeButton = (id, label) =>
     `<button type="button" class="btn ${mode === id ? "primary" : "secondary"}" data-action="planning-mode" data-id="${id}" aria-pressed="${mode === id}">${label}</button>`;
   const controls = `<div class="planning-controls"><div class="planning-nav">${navButton("-7", "Semaine précédente", '‹<span class="planning-nav-label"> Semaine précédente</span>')}${btn("Aujourd’hui", "planning-nav", "today")}${navButton("7", "Semaine suivante", '<span class="planning-nav-label">Semaine suivante </span>›')}</div><label>Date<input id="planningDate" type="date" value="${planningDate}"></label><label>Salarié<select id="planningEmployee"><option value="">Toute l’équipe</option>${staff.map((e) => `<option value="${esc(e.id)}" ${same(e.id, planningEmployee) ? "selected" : ""}>${esc(e.name)}</option>`).join("")}</select></label><div class="planning-mode" role="group" aria-label="Affichage du planning">${modeButton("week", "Par salarié")}${modeButton("list", "Liste")}</div></div><p class="muted">Du ${date(days[0])} au ${date(days[6])} · ${selected.length} ${selected.length > 1 ? "salariés" : "salarié"} · ${hours(entries)} h planifiées, pauses non déduites.</p>`;
-  const calendar = `<div class="planning-scroll" role="region" aria-label="Calendrier hebdomadaire par salarié" tabindex="0"><table class="planning-calendar"><caption>Planning du ${date(days[0])} au ${date(days[6])}</caption><thead><tr><th scope="col">Salarié / heures</th>${days.map((d, i) => `<th scope="col" class="${d === today() ? "planning-today" : ""}">${["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"][i]} ${date(d)}</th>`).join("")}</tr></thead><tbody>${selected
+  const calendar = `<div class="planning-scroll" role="region" aria-label="Calendrier hebdomadaire par salarié" tabindex="0"><table class="planning-calendar"><caption>Planning du ${date(days[0])} au ${date(days[6])}</caption><thead><tr><th scope="col">Salarié / heures</th>${days.map((d, i) => `<th scope="col" class="${d === today() ? "planning-today" : ""}">${weekdayShort(d)} ${date(d)}</th>`).join("")}</tr></thead><tbody>${selected
     .map(
       (e) =>
         `<tr><th scope="row">${esc(e.name)}<small>${hours(entries.filter((p) => same(p.employeeId, e.id)))} h planifiées</small></th>${days

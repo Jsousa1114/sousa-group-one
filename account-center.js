@@ -268,6 +268,7 @@
   function applyPrefs(prefs) {
     window.SGOAccountPreferences = prefs;
     document.documentElement.lang = prefs.language || "fr";
+    window.SGOI18n?.changed(prefs.language || "fr");
     document.documentElement.dataset.textSize = prefs.textSize || "normal";
     const theme = prefs.theme || "dark",
       light = theme === "light" || (theme === "system" && matchMedia("(prefers-color-scheme: light)").matches);
