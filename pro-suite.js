@@ -491,7 +491,7 @@
   async function renderTrash() {
     const out = await api("trash");
     host.innerHTML = `<div class="pro-toolbar"><div><h3>Corbeille 30 jours</h3><p class="muted">Les éléments importants peuvent être restaurés avant suppression définitive.</p></div></div>
-      <div class="pro-list pro-trash">${(out.items || []).map((x) => `<article class="card"><span><b>${esc(x.label || x.entity_id)}</b><small>${esc(x.entity_type)} · supprimé ${fmtDateTime(x.deleted_at)} · purge prévue ${fmtDateTime(x.purge_after)}</small></span><div>${button("Restaurer", "restore-trash", `data-id="${esc(x.id)}"`, "primary")} ${direction() ? button("Supprimer définitivement", "purge-trash", `data-id="${esc(x.id)}"`, "danger") : ""}</div></article>`).join("") || `<article class="card empty">La corbeille est vide.</article>`}</div>`;
+      <div class="pro-list pro-trash">${(out.items || []).map((x) => `<article class="card"><span><b>${esc(x.label || x.entity_id)}</b><small>${esc(({ invoices: "Facture", quotes: "Devis", clients: "Client", projects: "Chantier", documents: "Document", inventory: "Article du stock", suppliers: "Fournisseur", vehicles: "Véhicule", tools: "Outil", maintenance: "Maintenance" })[x.entity_type] || x.entity_type)} · supprimé ${fmtDateTime(x.deleted_at)} · purge prévue ${fmtDateTime(x.purge_after)}</small></span><div>${button("Restaurer", "restore-trash", `data-id="${esc(x.id)}"`, "primary")} ${direction() ? button("Supprimer définitivement", "purge-trash", `data-id="${esc(x.id)}"`, "danger") : ""}</div></article>`).join("") || `<article class="card empty">La corbeille est vide.</article>`}</div>`;
   }
 
   async function renderPermissions() {

@@ -867,6 +867,9 @@ function optionalTime(v, name) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v))) fail(`${name} invalide (HH:MM).`);
   return String(v);
 }
+// A payment made by carrying the deposit received on a quote to its invoice (invoice.issue);
+// older ones are recognised by their wording.
+const isCarriedDeposit = (pay) => pay?.kind !== "credit" && (!!pay?.fromQuoteDeposit || /acompte reçu sur le devis/i.test(String(pay?.method || "")));
 function zurichDay(now) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich" }).format(new Date(now));
 }
@@ -1494,8 +1497,8 @@ function applyCommand(
       // An accepted quote has created a project, and an issued invoice must be kept (archive them).
       if (p.kind === "quotes" && r.status === "Accepté")
         fail("Un devis accepté est lié à un chantier : archivez-le plutôt.");
-      if (p.kind === "invoices" && r.status !== "Brouillon")
-        fail("Archivez les documents déjà émis.");
+      if (p.kind === "invoices" && (r.status !== "Brouillon" || r.reopenedAt))
+        fail("Archivez cette facture déjà émise, ou utilisez « Supprimer la facture » (corbeille, avec le motif).");
       if (
         p.kind === "invoices" &&
         d.payments.some((pay) => same(pay.invoice, r.id))
@@ -2037,6 +2040,12 @@ function applyCommand(
     ).result;
     if (action === "finance.update") {
       d[k].pop();
+      // A corrected invoice keeps what was already received on it (the deposit of its quote).
+      const received = { paid: Number(r.paid) || 0, credited: Number(r.credited) || 0 };
+      if (k === "invoices" && Math.round(Number(out.amount) * 100) < Math.round(received.paid * 100))
+        fail(`Le total ne peut pas être inférieur à ce qui est déjà reçu sur cette facture (${fromCents(Math.round(received.paid * 100)).toFixed(2)} CHF).`);
+      out.paid = received.paid;
+      if (received.credited) out.credited = received.credited;
       if (r.quoteId && (p.clientId !== r.clientId || p.company !== r.company))
         fail(
           "La facture liée doit conserver le client et l’entreprise du devis.",
@@ -2099,6 +2108,25 @@ function applyCommand(
       quoteProject(d, q, now);
     }
     result = q;
+  } else if (action === "invoice.reopen") {
+    // An issued invoice put back to draft to correct it: same number, next version, issued (and
+    // sent) again afterwards. Not once real money or a credit note is recorded on it: the
+    // deposit carried from its quote is the only payment that may stay (it is kept).
+    const r = ref(d, "invoices", p.id);
+    if (!privileged(u, FIN) || !canFinance(d, u, r)) fail("Accès refusé.", 403);
+    if (r.status === "Brouillon") fail("Cette facture est déjà un brouillon : modifiez-la directement.");
+    if (r.archivedAt) fail("Restaurez d’abord cette facture archivée.");
+    const own = d.payments.filter((pay) => same(pay.invoice, r.id) && !pay.deletedAt);
+    if (own.some((pay) => !isCarriedDeposit(pay)))
+      fail("Un paiement ou un avoir est déjà enregistré sur cette facture : pour la corriger, supprimez d’abord ce paiement (Finances › Paiements) ou faites un avoir.");
+    r.history = [...(r.history || []), { at: now, by: u.id, action: "Remise en brouillon pour modification", from: r.status, version: Number(r.version) || 1 }];
+    r.status = "Brouillon";
+    r.version = (Number(r.version) || 1) + 1;
+    r.reopenedAt = now;
+    r.reopenedBy = u.id;
+    // Issued again later with that day's company and client details.
+    for (const key of ["issuedAt", "issuer", "customer"]) delete r[key];
+    result = r;
   } else if (action === "quote.reopen") {
     // An issued quote put back to draft to change it; it is issued (and sent) again afterwards.
     const q = ref(d, "quotes", p.id);
@@ -2169,9 +2197,12 @@ function applyCommand(
     if (k === "invoices" && r.quoteId && !r.depositCarried) {
       const q = d.quotes.find((x) => same(x.id, r.quoteId));
       for (const dp of q?.depositPayments || [])
-        applyCommand(d, u, { action: "create", collection: "payments", payload: { invoice: r.id, amount: dp.amount, date: dp.date, method: `${dp.method} — acompte reçu sur le devis ${q.id}` } }, now);
+        applyCommand(d, u, { action: "create", collection: "payments", payload: { invoice: r.id, amount: dp.amount, date: dp.date, method: `${dp.method} — acompte reçu sur le devis ${q.id}` } }, now).result.fromQuoteDeposit = q.id;
       r.depositCarried = true;
     }
+    // Issued again after a correction, with the deposit already received: partly paid.
+    if (k === "invoices" && Number(r.paid) > 0)
+      r.status = Math.round(Number(r.paid) * 100) >= Math.round(Number(r.amount) * 100) ? "Payée" : "Partiellement payée";
     // A first invoice makes a prospect (a régie met through a repair) a client.
     if (k === "invoices") {
       const client = d.clients.find((c) => same(c.id, r.clientId));

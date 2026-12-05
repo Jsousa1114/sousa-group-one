@@ -4536,6 +4536,13 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
   // An invoice past its due date and still to be paid: its reminders (1st, 2nd, last).
   const overdue = !quote && !draft && remaining > 0 && !!r.due && r.due < today();
   const reminders = Array.isArray(r.reminders) ? r.reminders : [];
+  // An issued invoice can be corrected (back to draft, same number) until real money or a credit
+  // note is recorded on it, and put in the trash while nothing at all is recorded on it.
+  const invoicePayments = quote ? [] : (state.payments || []).filter((pay) => same(pay.invoice, id) && !pay.deletedAt);
+  const carried = (pay) => pay.kind !== "credit" && (!!pay.fromQuoteDeposit || /acompte reçu sur le devis/i.test(String(pay.method || "")));
+  const wasIssued = !quote && (!draft || !!r.reopenedAt || Number(r.version) > 1);
+  const invoiceReopenable = !quote && finance && !draft && !r.archivedAt && !invoicePayments.some((pay) => !carried(pay));
+  const invoiceTrashable = !quote && wasIssued && ["admin", "direction", "accounting"].includes(profile.role) && !invoicePayments.length;
   // An issued (or refused) quote can be put back to draft to change it.
   const reopenable = quote && finance && ["Émise", "Refusé"].includes(r.status) && !r.invoiceId && !(Number(r.depositPaid) > 0);
   const btnI = (label, action, target, kind = "secondary", icon = "") =>
@@ -4555,6 +4562,7 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
   if (finance && quote && r.status === "Accepté") main.push(btnI(r.project ? "Ouvrir le chantier" : "Créer le chantier", "quote-project", id, "secondary", "folder"));
   if (finance && payable && !quote) main.push(btnI("Enregistrer un paiement", "invoice-payment", id, "primary", "check"));
   if (finance && overdue && !r.archivedAt && reminders.length < 3) main.push(btnI(REMINDER_NAMES[reminders.length], "invoice-reminder", id, "secondary", "alert"));
+  if (invoiceReopenable) main.push(btnI("Modifier la facture", "invoice-reopen", id, "secondary", "edit"));
   const pdfLabel = depositDue > 0 ? "PDF avec bulletin QR de l’acompte" : payable ? "PDF avec bulletin QR" : "Télécharger le PDF";
   const tools = [
     btnI(pdfLabel, "finance-pdf", k + ":" + id, main.length ? "secondary" : "primary", "download"),
@@ -4564,13 +4572,16 @@ function documentView(k, r, { payment, client: c, issuer: co }) {
   ].filter(Boolean);
   const more = finance
     ? [
-        draft ? btnI(quote ? "Supprimer le brouillon" : "Supprimer le brouillon", "finance-delete", k + ":" + id, "danger", "trash") : btnI(r.archivedAt ? "Restaurer" : "Archiver", "finance-archive", k + ":" + id, "secondary", "archive"),
+        draft && !wasIssued ? btnI("Supprimer le brouillon", "finance-delete", k + ":" + id, "danger", "trash") : draft ? "" : btnI(r.archivedAt ? "Restaurer" : "Archiver", "finance-archive", k + ":" + id, "secondary", "archive"),
+        invoiceTrashable ? btnI("Supprimer la facture", "invoice-trash", id, "danger", "trash") : "",
         quoteDeletable(k, r) ? btnI("Supprimer le devis", "finance-delete", k + ":" + id, "danger", "trash") : "",
       ].filter(Boolean)
     : [];
   const notes = [
     draft ? (quote ? "Brouillon : pas encore envoyé au client. Vérifiez-le, puis « Émettre »." : "Brouillon : le bulletin QR est ajouté au PDF dès que la facture est émise.") : "",
     quote && draft && Number(r.version) > 1 ? `Version ${r.version} : après vos modifications, « Émettre » puis renvoyez-le au client.` : "",
+    !quote && draft && Number(r.version) > 1 ? `Facture en correction (version ${r.version}) : elle garde son numéro ${r.id}. Corrigez-la, puis « Émettre » et renvoyez-la au client.` : "",
+    !quote && finance && !draft && !invoiceReopenable && !r.archivedAt && r.status !== "Payée" && invoicePayments.some((pay) => !carried(pay)) ? "Un paiement est enregistré : pour corriger cette facture, supprimez d’abord ce paiement (Finances › Paiements) ou faites un avoir." : "",
     quote && finance && depositDue > 0 ? `Le PDF du devis porte un bulletin QR pour l’acompte de ${money(depositDue)}. Le solde sera demandé par la facture.` : "",
     quote && finance && !draft && !(Number(r.depositPercent) > 0) && r.status === "Émise" ? "Ce devis ne demande pas d’acompte : pas de bulletin QR. Une fois accepté, « Convertir en facture » : la facture porte le bulletin QR." : "",
     !quote && draft && r.quoteId && (find("quotes", r.quoteId)?.depositPaid || 0) > 0 ? `Acompte de ${money(find("quotes", r.quoteId).depositPaid)} reçu sur le devis : il sera déduit à l’émission de la facture.` : "",
@@ -5886,6 +5897,29 @@ document.addEventListener("click", async (e) => {
     else if (a === "summary-clear") {
       if ($("f_workSummary")) $("f_workSummary").value = "";
       if ($("summaryHint")) $("summaryHint").textContent = "Le récapitulatif sera retiré de la facture quand vous cliquerez sur « Enregistrer ».";
+    } else if (a === "invoice-reopen") {
+      const r = find("invoices", id);
+      if (!r) return notice("Facture introuvable : actualisez la page.");
+      if (!confirm(`Remettre la facture ${r.id} en brouillon pour la corriger ?\n\nElle garde son numéro (version ${(Number(r.version) || 1) + 1}). Le temps de la correction, elle n’apparaît plus dans l’espace client ni dans les relances. Ensuite : « Émettre », puis renvoyez-la au client.`)) return;
+      await command("invoice.reopen", { id });
+      const updated = find("invoices", id);
+      if (updated?.status === "Brouillon") {
+        financeForm("invoices", updated);
+        if ($("entityForm")) $("entityForm").dataset.afterSave = "document";
+        toast("Facture remise en brouillon : corrigez-la puis enregistrez.");
+      }
+    } else if (a === "invoice-trash") {
+      const r = find("invoices", id);
+      if (!r) return notice("Facture introuvable : actualisez la page.");
+      modal(
+        `Supprimer la facture ${r.id}`,
+        `<form id="invoiceTrashForm" data-id="${esc(r.id)}"><p>La facture <b>${esc(r.id)}</b> (${esc(find("clients", r.clientId)?.name || "client")}, ${money(r.amount)}) va dans la <b>corbeille</b> pendant 30 jours : elle disparaît des listes, des relances et de l’espace client, et peut être restaurée (Gestion › Centre de gestion › Corbeille).</p>
+          <p class="muted">Son numéro n’est pas réutilisé.${r.quoteId ? ` Le devis ${esc(r.quoteId)} pourra de nouveau être converti en facture.` : ""} Si le client a déjà reçu cette facture, prévenez-le qu’elle est annulée.</p>
+          <label for="trashReason">Pourquoi la supprimer ?</label><textarea id="trashReason" name="reason" required minlength="3" maxlength="300" rows="3" placeholder="Ex. facture faite en double, mauvais client…"></textarea>
+          <p id="formError" role="alert" class="error"></p>
+          <div class="form-actions">${btn("Annuler", "close-modal")}<button type="submit" class="btn danger">${uiIcon("trash")}<span>Mettre à la corbeille</span></button></div></form>`,
+      );
+      $("trashReason")?.focus();
     } else if (a === "quote-reopen") {
       const q = find("quotes", id);
       if (!q) return notice("Devis introuvable : actualisez la page.");
@@ -6225,6 +6259,27 @@ document.addEventListener("click", async (e) => {
     }
   } catch (err) {
     notice(err.message);
+  }
+});
+// « Supprimer la facture »: an issued invoice goes to the trash (30 days), with its reason.
+document.addEventListener("submit", async (e) => {
+  const f = e.target;
+  if (f.getAttribute("id") !== "invoiceTrashForm") return;
+  e.preventDefault();
+  const id = f.dataset.id;
+  const reason = String(f.elements.reason?.value || "").trim();
+  const button = f.querySelector("button[type=submit]");
+  if (reason.length < 3) return void ($("formError").textContent = "Indiquez en quelques mots pourquoi la facture est supprimée.");
+  button.disabled = true;
+  try {
+    await api("pro/trash", { kind: "invoices", id, reason });
+    await refresh();
+    closeModal(true);
+    toast(`Facture ${id} mise à la corbeille (restaurable pendant 30 jours).`);
+  } catch (error) {
+    if ($("formError")) $("formError").textContent = error.message || "Suppression impossible.";
+  } finally {
+    button.disabled = false;
   }
 });
 document.addEventListener("submit", async (e) => {
