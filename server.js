@@ -115,6 +115,7 @@ function createApp(db = pool) {
   });
   for (const file of [
     "index.html",
+    "i18n.js",
     "app.js",
     "finance.js",
     "contacts.js",
@@ -174,6 +175,12 @@ function createApp(db = pool) {
     app.get("/" + file, (req, res) => {
       res.set("Cache-Control", "no-cache");
       res.sendFile(path.join(__dirname, file));
+    });
+  // The dictionaries of the other languages of the screens (see i18n.js).
+  for (const lang of ["en", "de", "it", "pt", "es", "sq"])
+    app.get(`/i18n/${lang}.json`, (req, res) => {
+      res.set("Cache-Control", "no-cache");
+      res.sendFile(path.join(__dirname, "i18n", lang + ".json"));
     });
   // pdf.js turns PDF invoices into images in the browser before the AI reads them.
   // Loaded only when someone picks a PDF; versioned with the dependency.

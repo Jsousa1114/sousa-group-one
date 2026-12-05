@@ -149,12 +149,8 @@ test("P1 status exposes a 100 percent internal completion gate", () => {
   assert.match(ui, /Fonctions disponibles/);
 });
 
-test("P1 keeps all requested interface languages", () => {
-  const ui = fs.readFileSync("p1-suite.js", "utf8");
-  for (const lang of ["en", "de", "it", "pt", "es", "sq"]) {
-    assert.match(ui, new RegExp("\\b" + lang + "\\s*:"), "missing P1 language: " + lang);
-  }
-  for (const key of [
+test("All requested interface languages have a complete dictionary", () => {
+  const keys = [
     "Suivi opérationnel",
     "Chantier+",
     "Pointage+",
@@ -163,7 +159,25 @@ test("P1 keeps all requested interface languages", () => {
     "Parc & outillage",
     "Maintenance+",
     "Connecteurs",
-  ]) assert.ok(ui.includes(key), "missing translated P1 key: " + key);
+    "Tableau de bord",
+    "Nouvelle facture",
+    "Enregistrer",
+  ];
+  const sizes = [];
+  for (const lang of ["en", "de", "it", "pt", "es", "sq"]) {
+    const dict = JSON.parse(fs.readFileSync(`i18n/${lang}.json`, "utf8"));
+    for (const key of keys) assert.ok(typeof dict.strings[key] === "string" && dict.strings[key], `missing ${lang} translation: ${key}`);
+    assert.ok(Object.keys(dict.strings).length > 4000, "dictionary too small: " + lang);
+    assert.ok(dict.patterns.length > 500, "too few models: " + lang);
+    for (const [fr, to] of dict.patterns) {
+      const groups = new Set([...fr.matchAll(/\{#?(\d+)\}/g)].map((m) => m[1]));
+      for (const m of to.matchAll(/\{(\d+)(?:\|[^|}]*\|[^}]*)?\}/g)) assert.ok(groups.has(m[1]), `${lang}: « ${to} » uses {${m[1]}} that « ${fr} » does not have`);
+    }
+    sizes.push(Object.keys(dict.strings).length);
+  }
+  assert.equal(new Set(sizes).size, 1, "every language translates the same texts");
+  const ui = fs.readFileSync("index.html", "utf8");
+  assert.match(ui, /i18n\.js\?v=/);
 });
 
 test("External accounting connectors are optional and do not fake P1 completion", () => {
