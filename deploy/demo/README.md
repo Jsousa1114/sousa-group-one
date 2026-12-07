@@ -1,7 +1,7 @@
 # « Essai gratuit » — l’espace d’essai public
 
 Une deuxième installation de l’application, à part : vos clients ouvrent eux-mêmes un essai de
-14 jours sur une adresse comme `https://essai.votre-site.ch`, avec des exemples de leur métier, et
+14 jours sur une adresse comme `https://essai.votre-domaine.ch`, avec des exemples de leur métier, et
 créent les comptes de leurs employés.
 
 - **Séparé de l’application réelle** : sa propre base de données, son propre réseau Docker, ses
@@ -15,44 +15,49 @@ créent les comptes de leurs employés.
 
 ## Ce qu’il faut avant de commencer
 
-1. **L’adresse** de l’essai, par exemple `essai.votre-site.ch` (un sous-domaine de votre site,
-   géré par Cloudflare).
-2. **Une boîte e-mail** qui envoie les liens de confirmation (par exemple une adresse Gmail avec un
-   « mot de passe d’application »).
+1. **L’adresse** de l’essai, par exemple `essai.votre-domaine.ch` : un sous-domaine de votre
+   domaine, géré par Cloudflare (gratuit).
+2. **Une boîte Gmail** qui envoie les liens de confirmation, avec la validation en deux étapes et un
+   « mot de passe d’application » (Compte Google → Sécurité → Mots de passe des applications).
 3. **Cloudflare Turnstile** (gratuit, anti-robots) : Cloudflare → Turnstile → *Add widget* pour
    l’adresse de l’essai. Vous obtenez une *Site Key* et une *Secret Key*.
 4. **Un tunnel Cloudflare à part** pour l’essai : Cloudflare Zero Trust → Networks → Tunnels →
    *Create a tunnel* (nom : `sgo-essai`), type *Cloudflared*. Gardez le jeton (*token*). Dans
    *Public Hostname* : sous-domaine `essai`, votre domaine, service `HTTP` → `demo:3100`.
+5. **Le nom officiel et l’adresse postale** de votre entreprise, et une **adresse e-mail de
+   contact** : ils s’affichent sur les pages « Confidentialité » et « Conditions de l’essai ».
 
-Ces secrets ne s’écrivent que dans le fichier `deploy/demo/.env` sur le serveur, jamais ailleurs.
+Ces secrets ne s’écrivent que dans le fichier `deploy/demo/.env` sur le serveur, jamais ailleurs
+(ni par e-mail, ni dans une discussion).
 
 ## Installation sur le serveur
 
 ```bash
 cd /home/sousa/sousa-group-one
 git pull
-cp deploy/demo/.env.example deploy/demo/.env
-chmod 600 deploy/demo/.env
-# Trois secrets générés automatiquement (rien ne s’affiche) :
-sed -i "s|^DEMO_POSTGRES_PASSWORD=.*|DEMO_POSTGRES_PASSWORD=$(openssl rand -hex 24)|; s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|; s|^DEMO_SECRET=.*|DEMO_SECRET=$(openssl rand -hex 32)|" deploy/demo/.env
-nano deploy/demo/.env
+bash deploy/demo/setup.sh
 ```
 
-Dans `nano`, remplissez : `DEMO_PUBLIC_URL`, `DEMO_CONTACT_EMAIL`, `DEMO_MAIL_USER`,
-`DEMO_MAIL_PASS`, `DEMO_MAIL_FROM`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET`, `DEMO_TUNNEL_TOKEN`
-(et, si vous voulez l’assistant IA dans les essais, `AI_API_URL`, `AI_API_KEY`, `AI_MODEL`).
-Enregistrez avec `Ctrl+O`, `Entrée`, puis quittez avec `Ctrl+X`.
+Le script pose les questions une par une et remplit `deploy/demo/.env` :
 
-Puis démarrez :
+- il crée tout seul les trois secrets internes (mot de passe de la base, secrets des connexions) ;
+- les secrets que vous collez (mot de passe Gmail, clé Turnstile, jeton du tunnel, clé IA) ne
+  s’affichent pas pendant la saisie ;
+- pour l’assistant IA, il peut **reprendre les réglages IA de votre application** (sans les
+  afficher), utiliser une autre clé réservée à l’essai, ou laisser l’essai sans IA ;
+- à la fin, il affiche ce qui est rempli ou manquant (sans aucune valeur), puis propose de démarrer.
+
+On peut le relancer quand on veut : `Entrée` garde la valeur déjà enregistrée.
+
+Démarrage à la main, si besoin :
 
 ```bash
 docker compose -f deploy/demo/docker-compose.yml --profile tunnel up -d --build
 docker compose -f deploy/demo/docker-compose.yml ps
 ```
 
-Ouvrez `https://essai.votre-site.ch/essai` : la page d’inscription doit s’afficher. Sur votre site,
-mettez un bouton « Essai gratuit » vers cette adresse.
+Ouvrez `https://essai.votre-domaine.ch/essai` : la page d’inscription doit s’afficher. Sur votre
+site, mettez un bouton « Essai gratuit » vers cette adresse.
 
 ## Ensuite
 
@@ -65,8 +70,9 @@ mettez un bouton « Essai gratuit » vers cette adresse.
   `docker compose -f deploy/demo/docker-compose.yml --profile tunnel down -v`
 
 Les pages « Confidentialité » (`/confidentialite`) et « Conditions de l’essai » (`/conditions`)
-sont des projets de texte : faites-les relire avant la mise en ligne (fichiers
-`demo/confidentialite.html` et `demo/conditions.html`).
+reprennent le nom, l’adresse et l’e-mail de contact de `deploy/demo/.env`. Ce sont des projets de
+texte (loi suisse sur la protection des données) : faites-les relire avant la mise en ligne
+(fichiers `demo/confidentialite.html` et `demo/conditions.html`).
 
 Pour l’essayer sur votre ordinateur sans e-mail ni Turnstile : `DEMO_EMAIL_CHECK=off` et
 `DEMO_CAPTCHA=off` dans `deploy/demo/.env` (jamais sur Internet).

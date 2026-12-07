@@ -21,7 +21,8 @@
 //   TURNSTILE_SITE_KEY, TURNSTILE_SECRET   the robot check (Cloudflare Turnstile, free)
 //   AI_API_URL, AI_API_KEY, AI_MODEL…     optional: the assistant of the trials
 //   DEMO_TRIAL_DAYS (14), DEMO_AI_DAILY (20), DEMO_MAX_USERS (15), DEMO_MAX_TRIALS (100),
-//   DEMO_SIGNUPS_PER_IP (3 a day), DEMO_BRAND (Sousa Group One), DEMO_CONTACT_EMAIL
+//   DEMO_SIGNUPS_PER_IP (3 a day), DEMO_BRAND (Sousa Group One), DEMO_CONTACT_EMAIL,
+//   DEMO_LEGAL_NAME, DEMO_LEGAL_ADDRESS   who offers the trial (legal pages)
 //   DEMO_EMAIL_CHECK=off, DEMO_CAPTCHA=off  only to try it on one's own computer
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -86,6 +87,9 @@ function demoConfig(env = process.env) {
     signupsPerIp: int(env.DEMO_SIGNUPS_PER_IP, 3),
     brand: String(env.DEMO_BRAND || "Sousa Group One").replace(/[<>"\r\n]/g, "").trim() || "Sousa Group One",
     contact: /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/i.test(env.DEMO_CONTACT_EMAIL || "") ? env.DEMO_CONTACT_EMAIL.trim() : "",
+    // Who offers the trial, on the legal pages (the company's legal name and postal address).
+    legalName: String(env.DEMO_LEGAL_NAME || "").replace(/[\r\n]/g, " ").trim().slice(0, 160),
+    legalAddress: String(env.DEMO_LEGAL_ADDRESS || "").replace(/[\r\n]/g, " ").trim().slice(0, 200),
     publicUrl,
     emailCheck: env.DEMO_EMAIL_CHECK !== "off",
     captcha: env.DEMO_CAPTCHA !== "off",
@@ -535,6 +539,7 @@ function createDemoServer({
       AI_DAILY: String(config.aiDaily),
       MAX_USERS: String(config.maxUsers),
       CONTACT: config.contact ? `<a href="mailto:${esc(config.contact)}">${esc(config.contact)}</a>` : "l’adresse indiquée sur notre site",
+      LEGAL: esc(config.legalName || config.brand) + (config.legalAddress ? ", " + esc(config.legalAddress) : ""),
       V: VERSION,
       ...values,
     };
@@ -999,6 +1004,7 @@ if (require.main === module) {
     throw new Error("DEMO_DATABASE_URL and JWT_SECRET (32+ characters) are required.");
   if (config.emailCheck && !smtpMailer()) console.warn("demo: DEMO_MAIL_* missing, sign-ups are refused until it is set");
   if (config.captcha && (!config.siteKey || !config.captchaSecret)) console.warn("demo: TURNSTILE_SITE_KEY/TURNSTILE_SECRET missing, sign-ups are refused");
+  if (!config.legalName || !config.contact) console.warn("demo: DEMO_LEGAL_NAME/DEMO_CONTACT_EMAIL missing, the legal pages name nobody to contact");
   const provider = pgProvider(process.env.DEMO_DATABASE_URL);
   const portal = createDemoServer({ provider, config });
   portal

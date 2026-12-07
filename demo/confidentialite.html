@@ -1,5 +1,6 @@
 <!doctype html>
-<!-- Projet de texte : à faire relire avant la mise en ligne (nom et adresse du responsable, hébergement, fournisseurs). -->
+<!-- Projet de texte (nLPD, Suisse) : à faire relire avant la mise en ligne. Le responsable, son adresse et le contact
+     viennent de deploy/demo/.env (DEMO_LEGAL_NAME, DEMO_LEGAL_ADDRESS, DEMO_CONTACT_EMAIL). -->
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
@@ -16,18 +17,18 @@
     </header>
     <main class="portal-legal">
       <h1>Politique de confidentialité de l’essai gratuit</h1>
-      <p>Cette page explique quelles données nous traitons pendant l’essai gratuit de {{BRAND}}, pourquoi, et combien de temps nous les gardons.</p>
+      <p>Cette page explique quelles données personnelles nous traitons pendant l’essai gratuit de {{BRAND}}, pourquoi, avec qui et combien de temps, conformément à la loi fédérale sur la protection des données (nLPD).</p>
 
       <h2>Qui est responsable</h2>
-      <p>{{BRAND}}. Pour toute question sur vos données : {{CONTACT}}.</p>
+      <p>{{LEGAL}}. Pour toute question sur vos données : {{CONTACT}}.</p>
 
       <h2>Les données que nous traitons</h2>
       <ul>
-        <li><b>À l’inscription</b> : le nom de l’entreprise, son métier, votre nom, votre adresse e-mail et votre mot de passe (enregistré uniquement sous forme chiffrée, jamais lisible).</li>
+        <li><b>À l’inscription</b> : le nom de l’entreprise, son métier, votre nom, votre adresse e-mail et votre mot de passe (enregistré uniquement sous forme chiffrée, jamais lisible, même par nous).</li>
         <li><b>Pour éviter les abus</b> : une empreinte de votre adresse IP (et non l’adresse elle-même), qui limite le nombre d’inscriptions par connexion.</li>
-        <li><b>Pendant l’essai</b> : tout ce que vous et vos employés saisissez dans l’application (clients, chantiers, devis, factures, heures, photos, documents…), les comptes que vous créez et les connexions à ces comptes.</li>
+        <li><b>Pendant l’essai</b> : tout ce que vous et votre équipe saisissez dans l’application (clients, chantiers, devis, factures, heures, photos, documents…), les comptes que vous créez et les connexions à ces comptes.</li>
       </ul>
-      <p>L’essai sert à découvrir l’application : nous vous conseillons d’utiliser les exemples fournis ou des données fictives, et de ne pas y enregistrer de données sensibles (santé, salaires réels de personnes identifiables, etc.).</p>
+      <p>L’essai sert à découvrir l’application : nous vous conseillons d’utiliser les exemples fournis ou des données fictives, et de ne pas y enregistrer de données sensibles (santé, salaires réels de personnes identifiables, etc.). Si vous saisissez des données d’autres personnes (clients, employés), vous devez avoir le droit de le faire.</p>
 
       <h2>Pourquoi</h2>
       <ul>
@@ -35,17 +36,21 @@
         <li>Vous envoyer le lien de confirmation, puis un rappel deux jours avant la fin de l’essai.</li>
         <li>Protéger le service contre les robots et les abus.</li>
       </ul>
-      <p>Pas de publicité, pas de revente, pas de traceurs publicitaires.</p>
+      <p>Pas de publicité, pas de revente, pas de traceurs publicitaires. Vos données ne servent pas à entraîner des modèles d’intelligence artificielle.</p>
+
+      <h2>Où sont vos données</h2>
+      <p>Votre espace d’essai et toutes ses données sont enregistrés sur notre propre serveur, en Suisse, dans une base de données réservée à votre entreprise et séparée de toute autre.</p>
 
       <h2>Cookies</h2>
       <p>Seulement deux cookies techniques, indispensables : l’un retient votre espace d’essai dans ce navigateur, l’autre votre connexion (8 heures). Aucun cookie de mesure d’audience ou de publicité.</p>
 
       <h2>Qui d’autre intervient</h2>
       <ul>
-        <li><b>Cloudflare</b> : la vérification anti-robot de la page d’inscription et l’acheminement sécurisé des pages.</li>
-        <li><b>Notre fournisseur de messagerie</b> : l’envoi de l’e-mail de confirmation et du rappel.</li>
-        <li><b>Notre fournisseur d’intelligence artificielle</b>, seulement si vous utilisez l’assistant : votre demande et les informations nécessaires pour y répondre lui sont transmises.</li>
+        <li><b>Cloudflare</b> : l’acheminement sécurisé des pages et la vérification anti-robot de la page d’inscription.</li>
+        <li><b>Notre fournisseur de messagerie</b> : l’envoi de l’e-mail de confirmation et du rappel (votre adresse e-mail et le nom de votre entreprise).</li>
+        <li><b>Notre fournisseur d’intelligence artificielle</b>, seulement si vous utilisez l’assistant : votre demande et les informations de l’essai nécessaires pour y répondre lui sont transmises.</li>
       </ul>
+      <p>Ces prestataires peuvent traiter des données hors de Suisse, notamment aux États-Unis. Nous ne travaillons qu’avec des prestataires qui offrent les garanties prévues par la loi (par exemple la certification Swiss-U.S. Data Privacy Framework ou des clauses contractuelles types).</p>
       <p>Pendant l’essai, l’application n’envoie rien d’autre vers l’extérieur : les e-mails, SMS, messages WhatsApp et appels sont simulés ou désactivés.</p>
 
       <h2>Combien de temps</h2>
@@ -54,8 +59,11 @@
         <li>Une inscription non confirmée est effacée après deux jours.</li>
       </ul>
 
+      <h2>Sécurité</h2>
+      <p>Connexions chiffrées (HTTPS), mots de passe chiffrés, une base de données séparée par entreprise, accès au serveur limité.</p>
+
       <h2>Vos droits</h2>
-      <p>Vous pouvez à tout moment consulter, corriger ou effacer vos données : directement dans l’application, en supprimant votre essai, ou en nous écrivant à {{CONTACT}}.</p>
+      <p>Vous pouvez à tout moment demander quelles données nous avons sur vous, les faire corriger ou effacer : directement dans l’application, en supprimant votre essai, ou en nous écrivant à {{CONTACT}}. Vous pouvez aussi vous adresser au Préposé fédéral à la protection des données et à la transparence (PFPDT).</p>
     </main>
     <footer class="portal-foot">
       <span>{{BRAND}}</span>

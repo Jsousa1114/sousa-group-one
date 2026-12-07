@@ -14,6 +14,8 @@ Object.assign(process.env, {
   DEMO_SIGNUPS_PER_IP: "5",
   DEMO_BRAND: "Sousa Group One",
   DEMO_CONTACT_EMAIL: "contact@example.com",
+  DEMO_LEGAL_NAME: "Atelier <Test> & Fils Sàrl",
+  DEMO_LEGAL_ADDRESS: "Rue de la Gare 1, 1000 Lausanne",
   DEMO_SECRET: "a-demo-secret-for-the-tests-0123456789",
 });
 for (const key of ["DEMO_PUBLIC_URL", "DEMO_EMAIL_CHECK", "DEMO_CAPTCHA", "AI_DAILY_LIMIT", "AI_DAILY_LIMIT_TOTAL", "AI_FALLBACK_MODEL"]) delete process.env[key];
@@ -192,6 +194,7 @@ test("the sign-up page and the legal pages; no application without a trial", asy
     assert.equal(legal.status, 200);
     assert.ok(!legal.text.includes("{{"));
     assert.match(legal.text, /contact@example\.com/);
+    assert.ok(legal.text.includes("Atelier &lt;Test&gt; &amp; Fils Sàrl, Rue de la Gare 1, 1000 Lausanne"), "who offers the trial");
   }
   assert.equal((await other.call("GET", "/")).location, "/essai");
   assert.equal((await other.call("GET", "/connexion")).status, 200);
