@@ -13,7 +13,7 @@ const logoCache = new Map();
 function logoFor(company) {
   const id = companyBrand(company?.id, company);
   if (!logoCache.has(id)) {
-    const file = path.join(__dirname, "assets/logos/email", id + ".png");
+    const file = require("./finance-pdf").logoPath(id, "email");
     logoCache.set(id, fs.existsSync(file) ? fs.readFileSync(file) : null);
   }
   return logoCache.get(id);

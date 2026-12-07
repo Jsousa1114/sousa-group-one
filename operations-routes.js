@@ -148,6 +148,7 @@ function isPrivateIp(address) {
   );
 }
 async function safeWebhookUrl(raw) {
+  if (process.env.SGO_DEMO === "true") D.fail("Les webhooks sont désactivés pendant l'essai gratuit.", 403);
   let url;
   try {
     url = new URL(String(raw || ""));

@@ -2,6 +2,16 @@
 const PDFDocument = require("pdfkit");
 const { SwissQRBill } = require("swissqrbill/pdf");
 const D = require("./domain");
+const fs = require("node:fs");
+const path = require("node:path");
+// The logo of a company on the PDFs and e-mails. SGO_LOGO_DIR replaces the folder of the logos
+// (the trial spaces use neutral ones): a company without its own file there gets « default.png ».
+function logoPath(id, sub = "") {
+  if (!process.env.SGO_LOGO_DIR) return path.join(__dirname, "assets/logos", sub, id + ".png");
+  const dir = path.resolve(process.env.SGO_LOGO_DIR),
+    file = path.join(dir, sub, id + ".png");
+  return fs.existsSync(file) ? file : path.join(dir, "default.png");
+}
 const labels = {
   fr: [
     "DEVIS",
@@ -413,7 +423,7 @@ async function renderPDF(r, kind, issuer, customer, includeQR = false, options =
       .restore();
   }
   const logoId = require("./finance").companyBrand(r.company, issuer);
-  const logo = path.join(__dirname, `assets/logos/${logoId}.png`);
+  const logo = logoPath(logoId);
   pdf
     .save()
     .rect(0, 0, 595.28, 118)
@@ -673,4 +683,4 @@ async function renderPDF(r, kind, issuer, customer, includeQR = false, options =
   pdf.end();
   return done;
 }
-module.exports = { renderPDF, qrData, qrErrorMessage };
+module.exports = { renderPDF, qrData, qrErrorMessage, logoPath };

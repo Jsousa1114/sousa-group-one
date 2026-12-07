@@ -79,7 +79,7 @@ function renderRepairPDF({ project, requester, issuer, technicians = [], signatu
   // Header band with the logo.
   pdf.save().rect(0, 0, 595.28, 104).fill("#151D23").rect(0, 104, 595.28, 4).fill(accent).restore();
   try {
-    pdf.image(path.join(__dirname, `assets/logos/${brand}.png`), left, 4, { fit: [96, 96], align: "center", valign: "center" });
+    pdf.image(require("./finance-pdf").logoPath(brand), left, 4, { fit: [96, 96], align: "center", valign: "center" });
   } catch {
     /* no logo for this company */
   }

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0B0B0C" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Ouvrir mon essai — {{BRAND}}</title>
+    <link rel="icon" type="image/png" href="/demo/logo.png" />
+    <link rel="stylesheet" href="/demo/demo.css?v={{V}}" />
+    <script src="/demo/essai.js?v={{V}}" defer></script>
+  </head>
+  <body class="portal" data-page="confirm">
+    <header class="portal-top">
+      <a class="portal-brand" href="/essai"><img src="/demo/logo.png" alt="" /><span>{{BRAND}}</span></a>
+    </header>
+    <main class="portal-narrow">
+      <section class="portal-card">
+        <h2>Votre espace d’essai</h2>
+        <p class="portal-lead">Il est prêt en quelques secondes, avec des exemples de votre métier. Vous pourrez tout effacer ensuite pour commencer avec vos données.</p>
+        <p id="confirmError" class="portal-error" role="alert"></p>
+        <button id="confirmButton" class="portal-btn" type="button">Ouvrir mon essai gratuit</button>
+        <p class="portal-small"><a href="/essai">Revenir à l’inscription</a></p>
+      </section>
+    </main>
+  </body>
+</html>

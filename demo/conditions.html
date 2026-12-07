@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- Projet de texte : à faire relire avant la mise en ligne. -->
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0B0B0C" />
+    <title>Conditions de l’essai — {{BRAND}}</title>
+    <link rel="icon" type="image/png" href="/demo/logo.png" />
+    <link rel="stylesheet" href="/demo/demo.css?v={{V}}" />
+  </head>
+  <body class="portal">
+    <header class="portal-top">
+      <a class="portal-brand" href="/essai"><img src="/demo/logo.png" alt="" /><span>{{BRAND}}</span></a>
+      <a class="portal-link" href="/essai">Essai gratuit</a>
+    </header>
+    <main class="portal-legal">
+      <h1>Conditions de l’essai gratuit</h1>
+
+      <h2>L’essai</h2>
+      <ul>
+        <li>L’essai est <b>gratuit et sans engagement</b>, sans carte bancaire.</li>
+        <li>Il dure <b>{{DAYS}} jours</b>. Un rappel vous est envoyé deux jours avant la fin ; ensuite, votre espace et toutes ses données sont effacés définitivement.</li>
+        <li>Un seul essai à la fois par adresse e-mail.</li>
+      </ul>
+
+      <h2>Ce qui est limité pendant l’essai</h2>
+      <ul>
+        <li><b>Rien ne sort de l’application</b> : les e-mails (factures, devis, relances) sont simulés et personne ne les reçoit ; les SMS, WhatsApp, appels, la boîte mail et les connecteurs externes sont désactivés.</li>
+        <li>{{MAX_USERS}} comptes au maximum (vous et votre équipe).</li>
+        <li>L’assistant IA répond à {{AI_DAILY}} demandes par jour pour toute l’entreprise.</li>
+        <li>Les documents créés (factures, devis, PDF) servent d’exemples : ils ne sont pas conservés après l’essai. Téléchargez ce que vous souhaitez garder.</li>
+      </ul>
+
+      <h2>Utilisation</h2>
+      <p>L’essai sert à découvrir l’application. Il est interdit de l’utiliser à des fins illégales, d’y enregistrer des données de personnes sans en avoir le droit, de tenter d’en contourner les limites ou la sécurité, ou de le surcharger. En cas d’abus, l’essai peut être supprimé sans préavis.</p>
+
+      <h2>Disponibilité</h2>
+      <p>L’essai est fourni tel quel, sans garantie de disponibilité ou de résultat. Il peut être interrompu, par exemple pour une mise à jour.</p>
+
+      <h2>Vos données</h2>
+      <p>Voir la <a href="/confidentialite">politique de confidentialité</a>. Vous pouvez tout effacer ou supprimer votre essai à tout moment depuis l’application.</p>
+
+      <h2>Contact</h2>
+      <p>{{CONTACT}}</p>
+    </main>
+    <footer class="portal-foot">
+      <span>{{BRAND}}</span>
+      <a href="/essai">Essai gratuit</a>
+      <a href="/confidentialite">Confidentialité</a>
+    </footer>
+  </body>
+</html>

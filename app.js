@@ -5155,7 +5155,7 @@ function userForm(link) {
   );
   $("f_company").insertAdjacentHTML(
     "afterbegin",
-    '<option value="group">Sousa Group (toutes les entreprises)</option>',
+    `<option value="group">${esc(state.companies.find((c) => c.id === "group")?.name || "Sousa Group")} (toutes les entreprises)</option>`,
   );
   const typeChoice = $("f_isEmployee"),
     typeLabel = typeChoice.labels[0],

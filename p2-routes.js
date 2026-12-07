@@ -142,6 +142,7 @@ function dateAtLocal(date, time) {
   return Number.isFinite(value.getTime()) ? value : null;
 }
 async function callConnector(url, key, payload) {
+  if (process.env.SGO_DEMO === "true") throw new Error("Connecteurs désactivés pendant l'essai gratuit.");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {

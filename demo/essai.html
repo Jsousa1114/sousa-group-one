@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0B0B0C" />
+    <title>Essai gratuit — {{BRAND}}</title>
+    <meta name="description" content="Essayez {{BRAND}} gratuitement pendant {{DAYS}} jours : devis, factures QR, chantiers, planning, heures, matériel et espace employés." />
+    <link rel="icon" type="image/png" href="/demo/logo.png" />
+    <link rel="stylesheet" href="/demo/demo.css?v={{V}}" />
+    <script src="/demo/essai.js?v={{V}}" defer></script>
+    {{TURNSTILE}}
+  </head>
+  <body class="portal" data-page="signup">
+    <header class="portal-top">
+      <a class="portal-brand" href="/essai"><img src="/demo/logo.png" alt="" /><span>{{BRAND}}</span></a>
+      <a class="portal-link" href="/connexion">Se connecter</a>
+    </header>
+    <p id="portalNotice" class="portal-notice" role="status" hidden></p>
+    <main class="portal-main">
+      <section class="portal-intro">
+        <span class="portal-pill">ESSAI GRATUIT · {{DAYS}} JOURS</span>
+        <h1>Toute votre entreprise.<br /><span>Un seul espace.</span></h1>
+        <p class="portal-lead">
+          Devis, factures QR, chantiers, planning, heures et matériel : essayez l’application comme si elle
+          était déjà la vôtre, sur ordinateur et sur téléphone.
+        </p>
+        <ul class="portal-points">
+          <li><b>Prêt en quelques secondes</b>, avec des exemples de votre métier.</li>
+          <li><b>Toute votre équipe</b> : vous créez vous-même les comptes de vos employés.</li>
+          <li><b>Rien ne sort</b> : aucun e-mail, SMS ni message n’est envoyé pendant l’essai.</li>
+          <li><b>Sans engagement</b> : pas de carte bancaire, tout est effacé après {{DAYS}} jours.</li>
+        </ul>
+      </section>
+      <section class="portal-card">
+        <form id="signupForm" novalidate>
+          <h2>Créer mon essai gratuit</h2>
+          <label for="company">Nom de l’entreprise</label>
+          <input id="company" name="company" autocomplete="organization" maxlength="80" required />
+          <label for="trade">Métier</label>
+          <select id="trade" name="trade" required>
+            <option value="">Choisir…</option>
+            {{TRADES}}
+          </select>
+          <label for="name">Votre prénom et nom</label>
+          <input id="name" name="name" autocomplete="name" maxlength="80" required />
+          <label for="email">E-mail</label>
+          <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required />
+          <label for="password">Mot de passe (12 caractères minimum)</label>
+          <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="200" required />
+          <div class="portal-hp" aria-hidden="true">
+            <label for="website">Ne pas remplir</label>
+            <input id="website" name="website" tabindex="-1" autocomplete="off" />
+          </div>
+          <label class="portal-check">
+            <input id="accept" name="accept" type="checkbox" required />
+            <span>J’accepte les <a href="/conditions" target="_blank" rel="noopener">conditions de l’essai</a> et la
+              <a href="/confidentialite" target="_blank" rel="noopener">politique de confidentialité</a>.</span>
+          </label>
+          <div class="cf-turnstile" data-sitekey="{{SITE_KEY}}" data-language="fr" data-theme="dark"></div>
+          <p id="signupError" class="portal-error" role="alert"></p>
+          <button class="portal-btn" type="submit">Créer mon essai gratuit</button>
+          <p class="portal-small">Déjà inscrit ? <a href="/connexion">Se connecter</a></p>
+        </form>
+        <div id="signupDone" class="portal-done" hidden>
+          <h2>Vérifiez votre boîte mail</h2>
+          <p>Nous avons envoyé un lien à <b id="doneEmail"></b>. Cliquez dessus pour ouvrir votre espace d’essai.</p>
+          <p>Rien reçu après quelques minutes ? Regardez dans les courriers indésirables.</p>
+          <p class="portal-small">Le lien est valable 24 heures.</p>
+        </div>
+      </section>
+    </main>
+    <section class="portal-features" aria-label="Ce que vous pouvez essayer">
+      <article class="portal-feature">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg>
+        <h3>Devis et factures QR</h3>
+        <p>Devis, acomptes, factures suisses avec QR, relances et paiements.</p>
+      </article>
+      <article class="portal-feature">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+        <h3>Planning et heures</h3>
+        <p>Qui travaille où, pointage sur téléphone, heures validées et absences.</p>
+      </article>
+      <article class="portal-feature">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6"/></svg>
+        <h3>Chantiers</h3>
+        <p>Photos, documents, matériel, bons signés et rentabilité de chaque chantier.</p>
+      </article>
+      <article class="portal-feature">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
+        <h3>Espace employés</h3>
+        <p>Chaque employé voit son planning et pointe depuis son téléphone.</p>
+      </article>
+      <article class="portal-feature">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg>
+        <h3>Stock et matériel</h3>
+        <p>Articles, entrées et sorties, véhicules, outils et entretiens.</p>
+      </article>
+      <article class="portal-feature">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+        <h3>Assistant IA</h3>
+        <p>Un devis dicté, une facture lue, un point du jour ({{AI_DAILY}} demandes par jour pendant l’essai).</p>
+      </article>
+    </section>
+    <footer class="portal-foot">
+      <span>{{BRAND}}</span>
+      <a href="/confidentialite">Confidentialité</a>
+      <a href="/conditions">Conditions de l’essai</a>
+    </footer>
+  </body>
+</html>

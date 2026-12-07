@@ -150,7 +150,7 @@ const inFlight = new Map();
 async function interpret(
   query,
   scope,
-  provider = { configured: aiConfigured, call: callAi },
+  provider = { configured: () => process.env.SGO_DEMO !== "true" && aiConfigured(), call: callAi },
 ) {
   if (!query.trim() || !provider.configured())
     return { mode: "local", alternatives: [] };

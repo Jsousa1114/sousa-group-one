@@ -412,11 +412,29 @@ async function recordUsage(db, userId, feature, failed) {
   }
 }
 
+// AI_DAILY_LIMIT_TOTAL caps the requests of everyone together per day (unset or 0 = no limit):
+// the trial spaces (demo-server.js) use it so that each company gets the same allowance.
+function totalLimit() {
+  const value = Number.parseInt(String(process.env.AI_DAILY_LIMIT_TOTAL ?? ""), 10);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 async function checkAllowance(db, user) {
   if (!aiConfigured()) D.fail("Le fournisseur IA n'est pas configuré (AI_API_URL, AI_API_KEY/OPENAI_API_KEY et AI_MODEL).", 424);
   const limit = dailyLimit();
   if (limit > 0 && (await usedToday(db, user.id)) >= limit)
     D.fail(`Limite quotidienne d'utilisation de l'IA atteinte (${limit} demandes). Elle se réinitialise demain.`, 429);
+  const total = totalLimit();
+  if (total > 0) {
+    const row = (await db.query("SELECT COALESCE(SUM(calls),0)::int AS calls FROM ai_usage WHERE day=CURRENT_DATE")).rows[0];
+    if (Number(row?.calls || 0) >= total)
+      D.fail(
+        process.env.SGO_DEMO === "true"
+          ? `Pendant l'essai gratuit, l'assistant IA répond à ${total} demandes par jour pour toute l'entreprise. Il sera de nouveau disponible demain.`
+          : `Limite quotidienne d'utilisation de l'IA atteinte pour toute l'entreprise (${total} demandes). Elle se réinitialise demain.`,
+        429,
+      );
+  }
 }
 
 // Runs one provider request for a person: refuses it past the daily limit, then counts it.

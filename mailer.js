@@ -7,7 +7,12 @@
 //   SMTP_HOST default smtp.gmail.com, SMTP_PORT default 465 (TLS)
 //   MAIL_FROM_NAME  name shown when no company name is given (default "Sousa Group One")
 //   MAIL_REPLY_TO   optional address for replies
+// In a trial space (SGO_DEMO=true, see demo-server.js) nothing is sent: the messages are checked
+// and recorded as if they had left, so that every screen can be tried, but no one receives them.
 const nodemailer = require("nodemailer");
+const { randomUUID } = require("node:crypto");
+const demo = () => process.env.SGO_DEMO === "true";
+const DEMO_SENDER = "essai@example.com";
 
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/;
 const validEmail = (value) => typeof value === "string" && value.length <= 254 && EMAIL.test(value.trim());
@@ -62,12 +67,14 @@ function settings(company) {
 // With a company (id or { id, name, code }): is there an account for it (its own or the default)?
 // Without: is there at least one account?
 function configured(company) {
+  if (demo()) return true;
   if (company !== undefined) return !!(settings(company).host && settings(company).user && settings(company).pass);
   return !!account("") || Object.keys(process.env).some((k) => /^SMTP_USER_[A-Z0-9_]+$/.test(k) && account(k.slice(10).toLowerCase()));
 }
 
 function sender(company) {
   const s = settings(company);
+  if (demo()) return { address: DEMO_SENDER, name: s.fromName, replyTo: "", source: "demo" };
   return s.user && s.pass ? { address: s.user, name: s.fromName, replyTo: s.replyTo, source: s.source } : null;
 }
 
@@ -139,7 +146,7 @@ const messageIds = (value) =>
 // inReplyTo / references: Message-IDs of the message answered, so the reply joins its conversation.
 async function sendMail({ to, cc = "", subject, text, html = "", attachments = [], replyTo = "", company = "", fromName = "", bcc = "", inReplyTo = "", references = "" }) {
   const s = settings(company);
-  if (!s.user || !s.pass) throw userError("L’envoi d’e-mails n’est pas configuré sur le serveur pour cette entreprise.", 503);
+  if (!demo() && (!s.user || !s.pass)) throw userError("L’envoi d’e-mails n’est pas configuré sur le serveur pour cette entreprise.", 503);
   const toList = addressList(to);
   if (!toList.length || !toList.every(validEmail)) throw userError("Adresse e-mail du destinataire invalide.", 400);
   const ccList = addressList(cc);
@@ -149,6 +156,7 @@ async function sendMail({ to, cc = "", subject, text, html = "", attachments = [
   const name = String(fromName || s.fromName).replace(/["<>\r\n]/g, "").trim() || s.fromName;
   const answered = messageIds(inReplyTo)[0];
   const thread = messageIds(references);
+  if (demo()) return { messageId: `<essai-${randomUUID()}@example.com>`, from: DEMO_SENDER, simulated: true };
   try {
     const info = await getTransport(s).sendMail({
       from: { name, address: s.user },

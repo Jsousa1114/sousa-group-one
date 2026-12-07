@@ -1,0 +1,63 @@
+# « Essai gratuit »: the public trial space, apart from the real application.
+# Its own database server, its own network, its own secrets (deploy/demo/.env): the real data and
+# the real application's database are not reachable from here.
+#   docker compose -f deploy/demo/docker-compose.yml --profile tunnel up -d --build
+name: sgo-essai
+
+services:
+  demo-db:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    # One small pool of connections per open trial (40 open at most).
+    command: ["postgres", "-c", "max_connections=200"]
+    environment:
+      POSTGRES_DB: sgo_demo
+      POSTGRES_USER: sgo_demo
+      POSTGRES_PASSWORD: ${DEMO_POSTGRES_PASSWORD:?DEMO_POSTGRES_PASSWORD is required in deploy/demo/.env}
+    volumes:
+      - sgo_demo_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sgo_demo -d sgo_demo"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  demo:
+    build:
+      context: ../..
+      dockerfile: deploy/local/Dockerfile
+    image: sousa-group-one-essai:local
+    restart: unless-stopped
+    depends_on:
+      demo-db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DEMO_DATABASE_URL: postgresql://sgo_demo:${DEMO_POSTGRES_PASSWORD}@demo-db:5432/sgo_demo
+      PGSSL: disable
+      PORT: 3100
+      NODE_ENV: production
+    command: ["node", "demo-server.js"]
+    # Only on the server itself; the public reaches it through the tunnel below.
+    ports:
+      - "${DEMO_BIND:-127.0.0.1}:${DEMO_PORT:-3100}:3100"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  # Its own Cloudflare tunnel (public hostname essai.votre-site.ch → http://demo:3100).
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    depends_on:
+      demo:
+        condition: service_healthy
+    command: tunnel --no-autoupdate run --token ${DEMO_TUNNEL_TOKEN:-}
+
+volumes:
+  sgo_demo_postgres:
