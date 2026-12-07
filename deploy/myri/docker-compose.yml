@@ -1,40 +1,40 @@
-# « Essai gratuit »: the public trial space, apart from the real application.
-# Its own database server, its own network, its own secrets (deploy/demo/.env): the real data and
-# the real application's database are not reachable from here.
-#   docker compose -f deploy/demo/docker-compose.yml --profile tunnel up -d --build
-name: sgo-essai
+# Myri: the application offered to other companies (free trial, then rental), apart from the
+# group's own application (« Sousa Group One »). Its own database server, its own network, its own
+# secrets (deploy/myri/.env): the group's data and database are not reachable from here.
+#   docker compose -f deploy/myri/docker-compose.yml --profile tunnel up -d --build
+name: myri
 
 services:
-  demo-db:
+  myri-db:
     image: postgres:16-bookworm
     restart: unless-stopped
-    # One small pool of connections per open trial (40 open at most).
+    # One small pool of connections per open space (40 open at most).
     command: ["postgres", "-c", "max_connections=200"]
     environment:
-      POSTGRES_DB: sgo_demo
-      POSTGRES_USER: sgo_demo
-      POSTGRES_PASSWORD: ${DEMO_POSTGRES_PASSWORD:?DEMO_POSTGRES_PASSWORD is required in deploy/demo/.env}
+      POSTGRES_DB: myri
+      POSTGRES_USER: myri
+      POSTGRES_PASSWORD: ${DEMO_POSTGRES_PASSWORD:?DEMO_POSTGRES_PASSWORD is required in deploy/myri/.env}
     volumes:
-      - sgo_demo_postgres:/var/lib/postgresql/data
+      - myri_postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U sgo_demo -d sgo_demo"]
+      test: ["CMD-SHELL", "pg_isready -U myri -d myri"]
       interval: 10s
       timeout: 5s
       retries: 10
 
-  demo:
+  myri:
     build:
       context: ../..
       dockerfile: deploy/local/Dockerfile
-    image: sousa-group-one-essai:local
+    image: myri:local
     restart: unless-stopped
     depends_on:
-      demo-db:
+      myri-db:
         condition: service_healthy
     env_file:
       - .env
     environment:
-      DEMO_DATABASE_URL: postgresql://sgo_demo:${DEMO_POSTGRES_PASSWORD}@demo-db:5432/sgo_demo
+      DEMO_DATABASE_URL: postgresql://myri:${DEMO_POSTGRES_PASSWORD}@myri-db:5432/myri
       PGSSL: disable
       PORT: 3100
       NODE_ENV: production
@@ -49,15 +49,15 @@ services:
       start_period: 20s
       retries: 3
 
-  # Its own Cloudflare tunnel (public hostname essai.votre-site.ch → http://demo:3100).
+  # Its own Cloudflare tunnel (public hostname, e.g. app.myri.ch → http://myri:3100).
   cloudflared:
     image: cloudflare/cloudflared:latest
     profiles: ["tunnel"]
     restart: unless-stopped
     depends_on:
-      demo:
+      myri:
         condition: service_healthy
     command: tunnel --no-autoupdate run --token ${DEMO_TUNNEL_TOKEN:-}
 
 volumes:
-  sgo_demo_postgres:
+  myri_postgres:

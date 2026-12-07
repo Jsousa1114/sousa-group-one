@@ -1,4 +1,5 @@
 "use strict";
+const { appName } = require("./platform");
 const express = require("express");
 const { randomUUID, randomBytes, createHash } = require("node:crypto");
 const D = require("./domain");
@@ -499,7 +500,7 @@ function routes(db) {
       const payload={
         to:recipient,
         subject:channel==="email"?"Relance devis "+quote.id:undefined,
-        text:note||("Bonjour, nous revenons vers vous concernant le devis "+quote.id+" de Sousa Group One."),
+        text:note||("Bonjour, nous revenons vers vous concernant le devis "+quote.id+" de "+appName()+"."),
         metadata:{quoteId:quote.id,clientId:client.id,company:quote.company||null}
       };
       // E-mail goes through Gmail/SMTP when it is configured, otherwise through the HTTP adapter.
@@ -528,9 +529,9 @@ function routes(db) {
       const start=dateAtLocal(x.date,x.start), end=dateAtLocal(x.date,x.end);
       if(!start||!end) return "";
       const project=ctx.view.projects.find(p=>same(p.id,x.project));
-      return ["BEGIN:VEVENT","UID:"+escapeIcs(x.id)+"@sousagroup.one","DTSTAMP:"+icsDate(new Date()),"DTSTART:"+icsDate(start),"DTEND:"+icsDate(end),"SUMMARY:"+escapeIcs(project?.title||"Planning Sousa Group"),"LOCATION:"+escapeIcs(x.location||""),"DESCRIPTION:"+escapeIcs(project?.id||""),"END:VEVENT"].join("\r\n");
+      return ["BEGIN:VEVENT","UID:"+escapeIcs(x.id)+"@sousagroup.one","DTSTAMP:"+icsDate(new Date()),"DTSTART:"+icsDate(start),"DTEND:"+icsDate(end),"SUMMARY:"+escapeIcs(project?.title||("Planning "+(process.env.APP_NAME?appName():"Sousa Group"))),"LOCATION:"+escapeIcs(x.location||""),"DESCRIPTION:"+escapeIcs(project?.id||""),"END:VEVENT"].join("\r\n");
     }).filter(Boolean).join("\r\n");
-    const body=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Sousa Group One//Planning//FR","CALSCALE:GREGORIAN",events,"END:VCALENDAR"].join("\r\n");
+    const body=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//"+appName()+"//Planning//FR","CALSCALE:GREGORIAN",events,"END:VCALENDAR"].join("\r\n");
     res.set({"Content-Type":"text/calendar; charset=utf-8","Content-Disposition":"attachment; filename=\"sousa-group-planning.ics\""});
     res.send(body);
   }));
@@ -549,7 +550,7 @@ function routes(db) {
       const project=ctx.view.projects.find(p=>same(p.id,x.project));
       return {
         id:String(x.id),
-        title:project?.title||"Planning Sousa Group",
+        title:project?.title||("Planning "+(process.env.APP_NAME?appName():"Sousa Group")),
         startsAt:dateAtLocal(x.date,x.start)?.toISOString(),
         endsAt:dateAtLocal(x.date,x.end)?.toISOString(),
         location:x.location||"",
@@ -577,7 +578,7 @@ function routes(db) {
     if(!smtp&&(!url||!key)) D.fail("Connecteur "+provider+" non configuré.",503);
     const id=randomUUID(), payload={
       to:recipient,
-      subject:provider==="email"?clean(String(b.subject||"Sousa Group One"),200):undefined,
+      subject:provider==="email"?clean(String(b.subject||appName()),200):undefined,
       text:clean(String(b.text||""),3000),
       metadata:{clientId:client.id,projectId:b.projectId||null,company}
     };

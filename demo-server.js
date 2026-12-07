@@ -1,7 +1,11 @@
 "use strict";
-// « Essai gratuit »: the public trial space of the application, at its own address (for example
-// essai.votre-site.ch), run as its own process next to the real application and never inside it:
-//   node demo-server.js        (deploy/demo/docker-compose.yml, apart from the real application)
+// Myri: the application offered to other companies — the free trial, then the companies that rent
+// it — at its own address (for example essai.votre-domaine.ch), run as its own process, with its own
+// database server, next to the group's own application (« Sousa Group One ») and never inside it:
+//   node demo-server.js        (deploy/myri/docker-compose.yml, apart from the real application)
+// Each company is a « space »: its own database, the modules chosen for it, and, for the companies
+// that pay (formula « client »), their own name and logo instead of Myri's. The owner manages the
+// spaces in the console (/console, DEMO_CONSOLE_PASSWORD).
 // Anyone can open a trial: the company's name and trade, a name, an e-mail address, a password, a
 // robot check (Cloudflare Turnstile) and the link received by e-mail. Each company then gets its
 // own PostgreSQL database on the trial server (« demo-db »), filled with examples of its trade. The
@@ -21,8 +25,10 @@
 //   TURNSTILE_SITE_KEY, TURNSTILE_SECRET   the robot check (Cloudflare Turnstile, free)
 //   AI_API_URL, AI_API_KEY, AI_MODEL…     optional: the assistant of the trials
 //   DEMO_TRIAL_DAYS (14), DEMO_AI_DAILY (20), DEMO_MAX_USERS (15), DEMO_MAX_TRIALS (100),
-//   DEMO_SIGNUPS_PER_IP (3 a day), DEMO_BRAND (Sousa Group One), DEMO_CONTACT_EMAIL,
+//   DEMO_SIGNUPS_PER_IP (3 a day), DEMO_BRAND (Myri), DEMO_CONTACT_EMAIL,
 //   DEMO_LEGAL_NAME, DEMO_LEGAL_ADDRESS   who offers the trial (legal pages)
+//   DEMO_CONSOLE_PASSWORD (12+ characters)   the owner's console (/console); without it, no console
+//   DEMO_CLIENT_MAX_USERS (50)              accounts of a company with the formula « client »
 //   DEMO_EMAIL_CHECK=off, DEMO_CAPTCHA=off  only to try it on one's own computer
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -38,8 +44,12 @@ function demoEnvironment(env = process.env) {
   delete env.DEMO_POSTGRES_PASSWORD;
   delete env.DEMO_TUNNEL_TOKEN;
   const config = demoConfig(env);
+  // Kept by the portal only (config), never in the environment of the spaces' code.
+  delete env.DEMO_CONSOLE_PASSWORD;
   Object.assign(env, {
     SGO_DEMO: "true",
+    // The name the server writes in e-mails, notifications and documents (platform.js).
+    APP_NAME: config.brand,
     PHONE_DISABLED: "true",
     AI_DAILY_LIMIT: String(config.aiDaily),
     AI_DAILY_LIMIT_TOTAL: String(config.aiDaily),
@@ -85,7 +95,9 @@ function demoConfig(env = process.env) {
     maxTrials: int(env.DEMO_MAX_TRIALS, 100),
     maxOpen: int(env.DEMO_MAX_OPEN, 40),
     signupsPerIp: int(env.DEMO_SIGNUPS_PER_IP, 3),
-    brand: String(env.DEMO_BRAND || "Sousa Group One").replace(/[<>"\r\n]/g, "").trim() || "Sousa Group One",
+    brand: String(env.DEMO_BRAND || "Myri").replace(/[<>"\r\n]/g, "").trim().slice(0, 60) || "Myri",
+    clientMaxUsers: int(env.DEMO_CLIENT_MAX_USERS, 50),
+    consolePassword: String(env.DEMO_CONSOLE_PASSWORD || "").length >= 12 ? String(env.DEMO_CONSOLE_PASSWORD) : "",
     contact: /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/i.test(env.DEMO_CONTACT_EMAIL || "") ? env.DEMO_CONTACT_EMAIL.trim() : "",
     // Who offers the trial, on the legal pages (the company's legal name and postal address).
     legalName: String(env.DEMO_LEGAL_NAME || "").replace(/[\r\n]/g, " ").trim().slice(0, 160),
@@ -109,6 +121,7 @@ const jwt = require("jsonwebtoken");
 const { migrate, loadState } = require("./db");
 const D = require("./domain");
 const { TRADES, trialState, writeState } = require("./demo-seed");
+const Platform = require("./platform");
 
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/;
 const DAY = 864e5;
@@ -117,6 +130,9 @@ const SESSION_COOKIE = "sgo_session";
 // The version of the database schema: a trial created before an update is migrated on its next visit.
 const MIGRATION_KEY = crypto.createHash("sha256").update(fs.readFileSync(path.join(__dirname, "db.js"))).digest("hex").slice(0, 16);
 const ASSETS = path.join(__dirname, "demo");
+// The columns of a space kept in memory: everything but the logo itself.
+const ROW =
+  "id,db_name,company_name,trade,owner_name,owner_email,join_code,created_at,expires_at,warned_at,ready_at,last_seen_at,migrated_key,plan,modules,max_users,brand_name,brand_logo_type,brand_version";
 const VERSION = (fs.readFileSync(path.join(__dirname, "index.html"), "utf8").match(/app\.js\?v=([\w-]+)/) || [])[1] || "1";
 const APP_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -291,6 +307,19 @@ async function migrateDirectory(db) {
   await db.query("CREATE INDEX IF NOT EXISTS demo_signups_ip_idx ON demo_signups(ip_hash,created_at)");
   await db.query(`CREATE TABLE IF NOT EXISTS demo_accounts(email TEXT PRIMARY KEY, trial_id TEXT NOT NULL)`);
   await db.query("CREATE INDEX IF NOT EXISTS demo_accounts_trial_idx ON demo_accounts(trial_id)");
+  // Myri: the formula of each space (« trial » or « client »), its modules (NULL: those of the
+  // trial, chosen in the console), its number of accounts, and the name and logo of a client.
+  for (const column of [
+    "plan TEXT NOT NULL DEFAULT 'trial'",
+    "modules TEXT[]",
+    "max_users INT",
+    "brand_name TEXT",
+    "brand_logo BYTEA",
+    "brand_logo_type TEXT",
+    "brand_version INT NOT NULL DEFAULT 0",
+  ])
+    await db.query(`ALTER TABLE demo_trials ADD COLUMN IF NOT EXISTS ${column}`);
+  await db.query(`CREATE TABLE IF NOT EXISTS demo_settings(key TEXT PRIMARY KEY, value JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
 }
 
 function createDemoServer({
@@ -341,7 +370,7 @@ function createDemoServer({
     if (!id || closing.has(id)) return null;
     const entry = live.get(id);
     if (entry && now() - entry.checked < 30000) return entry.row;
-    const row = (await directory.query("SELECT * FROM demo_trials WHERE id=$1 AND ready_at IS NOT NULL", [id])).rows[0] || null;
+    const row = (await directory.query(`SELECT ${ROW} FROM demo_trials WHERE id=$1 AND ready_at IS NOT NULL`, [id])).rows[0] || null;
     if (entry) {
       if (row) {
         entry.row = row;
@@ -350,6 +379,38 @@ function createDemoServer({
     }
     return row;
   }
+  // --- Myri: the modules of the trial, and what each space uses --------------------------------
+  let trialModulesCache = null;
+  async function trialModules() {
+    if (trialModulesCache && now() - trialModulesCache.at < 30000) return trialModulesCache.modules;
+    const value = (await directory.query("SELECT value FROM demo_settings WHERE key='trial_modules'")).rows[0]?.value;
+    const modules = Array.isArray(value) ? Platform.normalizeModules(value) : Platform.OFFERED;
+    trialModulesCache = { at: now(), modules };
+    return modules;
+  }
+  const isClient = (row) => row?.plan === "client";
+  // The name shown in a space: a client's own, else the product's.
+  const brandOf = (row) => (isClient(row) ? row.brand_name || row.company_name : config.brand);
+  const maxUsersOf = (row) => row?.max_users || (isClient(row) ? config.clientMaxUsers : config.maxUsers);
+  async function spaceSettings(row) {
+    return { name: brandOf(row), modules: Array.isArray(row.modules) ? Platform.normalizeModules(row.modules) : await trialModules() };
+  }
+  const endedMessage = (row) =>
+    isClient(row)
+      ? "L’accès de votre entreprise est suspendu. Contactez-nous pour le rétablir."
+      : "Cet essai gratuit est terminé. Vous pouvez en ouvrir un nouveau sur la page d’inscription.";
+  const appOf = async (row, db) => createApp(db, { platform: await spaceSettings(row) });
+  // After a change in the console: the next requests of the space use its new settings.
+  async function refreshSpace(id) {
+    const entry = live.get(id);
+    if (!entry) return;
+    const row = (await directory.query(`SELECT ${ROW} FROM demo_trials WHERE id=$1 AND ready_at IS NOT NULL`, [id])).rows[0];
+    if (!row) return closeTrial(id);
+    entry.row = row;
+    entry.checked = now();
+    entry.app = await appOf(row, entry.db);
+  }
+
   const opening = new Map();
   async function openTrial(row) {
     const entry = live.get(row.id);
@@ -369,7 +430,7 @@ function createDemoServer({
         await provider.close(db);
         throw error;
       }
-      const opened = { row, db, app: createApp(db), auth: require("./auth-middleware").auth(db), used: now(), checked: now() };
+      const opened = { row, db, app: await appOf(row, db), auth: require("./auth-middleware").auth(db), used: now(), checked: now() };
       live.set(row.id, opened);
       evict();
       return opened;
@@ -397,7 +458,7 @@ function createDemoServer({
     return (
       (
         await directory.query(
-          "SELECT t.* FROM demo_accounts a JOIN demo_trials t ON t.id=a.trial_id WHERE a.email=$1 AND t.ready_at IS NOT NULL",
+          `SELECT ${ROW.replace(/(^|,)\s*/g, "$1t.")} FROM demo_accounts a JOIN demo_trials t ON t.id=a.trial_id WHERE a.email=$1 AND t.ready_at IS NOT NULL`,
           [email],
         )
       ).rows[0] || null
@@ -439,15 +500,15 @@ function createDemoServer({
       await writeState(db, trialState({ trade, companyName: company, ownerId: owner.id, ownerEmail: email, from: now() }), email);
       // The name shown at the top of the menu and in the window's title.
       await require("./pro-routes").ensureSchema(db);
-      await db.query("UPDATE pro_workspace_settings SET company_name=$1,tenant_key=$2,logo_url='/assets/logos/group.png' WHERE id=1", [company, "essai-" + id]);
+      await db.query("UPDATE pro_workspace_settings SET company_name=$1,tenant_key=$2,logo_url='/brand/logo' WHERE id=1", [company, "essai-" + id]);
       const row = (
-        await directory.query("UPDATE demo_trials SET ready_at=NOW(),migrated_key=$1 WHERE id=$2 RETURNING *", [MIGRATION_KEY, id])
+        await directory.query(`UPDATE demo_trials SET ready_at=NOW(),migrated_key=$1,modules=$3 WHERE id=$2 RETURNING ${ROW}`, [MIGRATION_KEY, id, null])
       ).rows[0];
       await directory.query(
         "INSERT INTO demo_accounts(email,trial_id) VALUES($1,$2) ON CONFLICT(email) DO UPDATE SET trial_id=EXCLUDED.trial_id",
         [email, id],
       );
-      live.set(id, { row, db, app: createApp(db), auth: require("./auth-middleware").auth(db), used: now(), checked: now() });
+      live.set(id, { row, db, app: await appOf(row, db), auth: require("./auth-middleware").auth(db), used: now(), checked: now() });
       evict();
       return { row, owner, db };
     } catch (error) {
@@ -557,17 +618,36 @@ function createDemoServer({
         ...(config.cookieSecure ? { "Strict-Transport-Security": "max-age=31536000; includeSubDomains" } : {}),
       })
       .send(html);
-  // The application's page, with the trial's banner and its neutral look.
+  // The application's page of a space: its name and logo (Myri's, or a client's own), the banner of
+  // the trial, nothing of the group's own application.
   let indexHtml = null;
-  function appPage() {
+  function appPage(row) {
     if (!indexHtml || process.env.NODE_ENV !== "production")
       indexHtml = fs
         .readFileSync(path.join(__dirname, "index.html"), "utf8")
         .replace(
           "</head>",
           `    <link rel="stylesheet" href="/demo/demo.css?v=${VERSION}" />\n    <script src="/demo/demo-banner.js?v=${VERSION}" defer></script>\n  </head>`,
-        );
-    return indexHtml;
+        )
+        // The group's companies, in the page's source too.
+        .replace(/\s*<div class="login-companies"[\s\S]*?<\/div>/, "");
+    const name = brandOf(row),
+      client = isClient(row),
+      e = esc(name),
+      version = row?.brand_version || 0,
+      logo = `/brand/logo?v=${version}`;
+    return indexHtml
+      .replace(/<title>[^<]*<\/title>/, `<title>${e}</title>`)
+      .replace(/\/assets\/logos\/group\.png\?v=group-\d+/g, logo)
+      .replace(/manifest\.webmanifest\?v=[\w-]+/, `manifest.webmanifest?v=${VERSION}-${version}`)
+      .replace(/(class="(?:brand-logo|login-logo)"\s+src=")\/assets\/logos\/group\.png("\s+alt=")[^"]*"/g, `$1${logo}$2${e}"`)
+      .replace(/(id="activeCompanyLogo"[^>]*?src=")\/assets\/logos\/group\.png("[^>]*?alt=")[^"]*"/, `$1${logo}$2${e}"`)
+      .replace(/<div><b>Sousa Group<\/b><span>ONE<\/span><\/div>/g, `<div><b>${e}</b>${client ? "" : "<span>ESSAI</span>"}</div>`)
+      .replace(/<p class="eyebrow">SOUSA GROUP ONE<\/p>/g, `<p class="eyebrow">${esc(name.toUpperCase())}</p>`)
+      .replace(/<span class="pill">GESTION DU GROUPE<\/span>/, `<span class="pill">${client ? esc(name.toUpperCase()) : "ESSAI GRATUIT"}</span>`)
+      .replace(/<h1>Tout votre groupe\.<br \/><span>Un seul espace\.<\/span><\/h1>/, "<h1>Toute votre entreprise.<br /><span>Un seul espace.</span></h1>")
+      .replace(/(<div class="hero">[\s\S]*?<p>)[\s\S]*?(<\/p>)/, "$1Devis, chantiers, planning, heures et factures, au même endroit.$2")
+      .replace("contactez l’administrateur du groupe.", "contactez l’administrateur de votre entreprise.");
   }
 
   // --- Limits of the portal itself ---------------------------------------------------------------
@@ -627,7 +707,7 @@ function createDemoServer({
     "/essai/rejoindre/:code",
     wrap(async (req, res) => {
       const row = /^[a-z0-9]{8,32}$/.test(req.params.code)
-        ? (await directory.query("SELECT * FROM demo_trials WHERE join_code=$1 AND ready_at IS NOT NULL", [req.params.code])).rows[0]
+        ? (await directory.query(`SELECT ${ROW} FROM demo_trials WHERE join_code=$1 AND ready_at IS NOT NULL`, [req.params.code])).rows[0]
         : null;
       if (!row || new Date(row.expires_at).getTime() <= now()) return res.redirect(302, "/essai?lien=invalide");
       res.clearCookie(SESSION_COOKIE, { ...cookieOptions(req), sameSite: "strict" });
@@ -635,23 +715,81 @@ function createDemoServer({
       res.redirect(302, "/connexion");
     }),
   );
-  for (const file of ["demo.css", "essai.js", "demo-banner.js"])
+  for (const file of ["demo.css", "essai.js", "demo-banner.js", "console.js"])
     app.get("/demo/" + file, (req, res) => {
       res.set("Cache-Control", "no-cache");
       res.sendFile(path.join(ASSETS, file));
     });
-  // Neutral logos instead of the real companies' ones, everywhere.
-  app.get(["/assets/logos/:file", "/assets/logos/email/:file", "/favicon.ico", "/icon.svg", "/demo/logo.png"], (req, res) => {
+  // --- Name and logo of each space: Myri's, or a client's own (never the group's companies') ---
+  const MYRI_LOGO = path.join(ASSETS, "myri-logo.png"),
+    NEUTRAL_LOGO = path.join(ASSETS, "logos", "default.png");
+  const logos = new Map(); // space id → { version, type, data }
+  async function clientLogo(row) {
+    if (!isClient(row) || !row.brand_logo_type) return null;
+    const cached = logos.get(row.id);
+    if (cached && cached.version === row.brand_version) return cached;
+    const r = (await directory.query("SELECT brand_logo,brand_logo_type,brand_version FROM demo_trials WHERE id=$1", [row.id])).rows[0];
+    if (!r?.brand_logo || !r.brand_logo_type) return null;
+    const logo = { version: r.brand_version, type: r.brand_logo_type, data: Buffer.from(r.brand_logo) };
+    logos.delete(row.id);
+    logos.set(row.id, logo);
+    if (logos.size > 200) logos.delete(logos.keys().next().value);
+    return logo;
+  }
+  const sendLogo = (fallback) =>
+    wrap(async (req, res) => {
+      const logo = await clientLogo(await trialRow(trialFromCookie(req)));
+      res.set({ "Cache-Control": "private, no-cache", "Content-Security-Policy": "default-src 'none'" });
+      if (logo) return res.type(logo.type).send(logo.data);
+      res.sendFile(fallback);
+    });
+  app.get("/demo/logo.png", (req, res) => {
     res.set("Cache-Control", "no-cache");
-    res.sendFile(path.join(ASSETS, "logos", "default.png"));
+    res.sendFile(MYRI_LOGO);
   });
+  app.get(["/brand/logo", "/favicon.ico", "/icon.svg", "/assets/logos/group.png"], sendLogo(MYRI_LOGO));
+  app.get(["/assets/logos/:file", "/assets/logos/email/:file"], sendLogo(NEUTRAL_LOGO));
+  app.get(
+    "/manifest.webmanifest",
+    wrap(async (req, res) => {
+      const row = await trialRow(trialFromCookie(req)),
+        name = brandOf(row),
+        logo = await clientLogo(row);
+      res
+        .set("Cache-Control", "no-cache")
+        .type("application/manifest+json")
+        .send(
+          JSON.stringify({
+            name,
+            short_name: name.slice(0, 12),
+            start_url: "/",
+            display: "standalone",
+            background_color: "#0B0B0C",
+            theme_color: "#111111",
+            icons: [{ src: `/brand/logo?v=${row?.brand_version || 0}`, sizes: logo ? "any" : "512x512", type: logo?.type || "image/png", purpose: "any" }],
+          }),
+        );
+    }),
+  );
+  // The files of the application that name it: Myri's name instead of the group's.
+  const named = new Map();
+  function namedFile(file) {
+    if (!named.has(file) || process.env.NODE_ENV !== "production")
+      named.set(file, fs.readFileSync(path.join(__dirname, file), "utf8").replaceAll("Sousa Group One", config.brand));
+    return named.get(file);
+  }
+  app.get("/service-worker.js", (req, res) =>
+    res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": APP_CSP }).type("text/javascript").send(namedFile("service-worker.js")),
+  );
+  app.get("/pay.html", (req, res) => sendPage(res, namedFile("pay.html"), { csp: APP_CSP }));
 
   // The application's page: only for a browser with a trial, the sign-up page otherwise.
   app.get(
     ["/", "/index.html", "/connexion"],
     wrap(async (req, res) => {
-      if (req.path !== "/connexion" && !(await trialRow(trialFromCookie(req)))) return res.redirect(302, "/essai");
-      sendPage(res, appPage(), { csp: APP_CSP });
+      const row = await trialRow(trialFromCookie(req));
+      if (req.path !== "/connexion" && !row) return res.redirect(302, "/essai");
+      sendPage(res, appPage(row), { csp: APP_CSP });
     }),
   );
 
@@ -663,7 +801,8 @@ function createDemoServer({
       if (!row) return res.json({ trial: false, brand: config.brand, days: config.trialDays });
       res.json({
         trial: true,
-        brand: config.brand,
+        plan: isClient(row) ? "client" : "trial",
+        brand: brandOf(row),
         company: row.company_name,
         daysLeft: daysLeft(row, now()),
         expired: new Date(row.expires_at).getTime() <= now(),
@@ -811,8 +950,7 @@ function createDemoServer({
         await bcrypt.compare(String(req.body?.password || ""), "$2a$12$C6UzMDM.H6dfI/f/IKcEeO5Pq1gFjBfV5S0yG4xg3h8hY1lYB9Bqa");
         return res.status(401).json({ error: "E-mail ou mot de passe incorrect." });
       }
-      if (new Date(row.expires_at).getTime() <= now())
-        return res.status(410).json({ error: "Cet essai gratuit est terminé. Vous pouvez en ouvrir un nouveau sur la page d’inscription." });
+      if (new Date(row.expires_at).getTime() <= now()) return res.status(410).json({ error: endedMessage(row) });
       const entry = await openTrial(row);
       const answer = res.json.bind(res);
       res.json = (body) => {
@@ -846,12 +984,14 @@ function createDemoServer({
       const users = (await entry.db.query("SELECT COUNT(*)::int AS n FROM users WHERE deleted_at IS NULL")).rows[0].n;
       res.json({
         company: row.company_name,
+        brand: brandOf(row),
+        plan: isClient(row) ? "client" : "trial",
         daysLeft: daysLeft(row, now()),
         expiresAt: row.expires_at,
         admin,
         joinUrl: admin ? link(req, "/essai/rejoindre/" + row.join_code) : "",
         ai: { used: ai, limit: config.aiDaily },
-        users: { count: users, limit: config.maxUsers },
+        users: { count: users, limit: maxUsersOf(row) },
       });
     }),
   );
@@ -861,6 +1001,7 @@ function createDemoServer({
     wrap(async (req, res) => {
       const entry = await signedIn(req, res);
       if (!entry) return;
+      if (isClient(entry.row)) throw new PortalError("Réservé à l’essai gratuit.", 403);
       if (!groupAdmin(req.user)) throw new PortalError("Seul l’administrateur de l’essai peut tout effacer.", 403);
       if (req.body?.confirm !== true) throw new PortalError("Confirmation requise.");
       await resetTrial(entry, req.user);
@@ -873,12 +1014,252 @@ function createDemoServer({
     wrap(async (req, res) => {
       const entry = await signedIn(req, res);
       if (!entry) return;
+      if (isClient(entry.row)) throw new PortalError("Réservé à l’essai gratuit.", 403);
       if (!groupAdmin(req.user)) throw new PortalError("Seul l’administrateur de l’essai peut le supprimer.", 403);
       if (req.body?.confirm !== true) throw new PortalError("Confirmation requise.");
       await deleteTrial(entry.row);
       forget(req, res);
       log.info?.("demo.trial.deleted", entry.row.id, "by-owner");
       res.json({ ok: true, redirect: "/essai?supprime=1" });
+    }),
+  );
+
+  // --- The owner's console (/console): the spaces, their modules, formula, name and logo ---------
+  // Only with DEMO_CONSOLE_PASSWORD (12+ characters). Signed cookie of 8 hours on /console only; every
+  // request of the console carries « X-Myri-Console: 1 » (a page of another site cannot send it).
+  const CONSOLE_COOKIE = "myri_console",
+    CONSOLE_HOURS = 8;
+  const consoleKey = config.consolePassword
+    ? crypto.createHmac("sha256", config.secret).update("myri-console|" + sha256(config.consolePassword)).digest()
+    : null;
+  const consoleSignature = (until) => crypto.createHmac("sha256", consoleKey).update("console:" + until).digest("base64url");
+  function consoleSignedIn(req) {
+    if (!consoleKey) return false;
+    const [until, sig] = String(cookies(req)[CONSOLE_COOKIE] || "").split(".");
+    if (!/^\d{12,14}$/.test(until || "") || Number(until) <= now()) return false;
+    const expected = Buffer.from(consoleSignature(until)),
+      given = Buffer.from(sig || "");
+    return expected.length === given.length && crypto.timingSafeEqual(expected, given);
+  }
+  const consoleCookie = (req, maxAge) => ({
+    httpOnly: true,
+    secure: config.cookieSecure || !!req.secure,
+    sameSite: "strict",
+    path: "/console",
+    ...(maxAge ? { maxAge } : {}),
+  });
+  const consoleGate =
+    ({ header = true, signedIn = true } = {}) =>
+    (req, res, next) => {
+      res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" });
+      if (!consoleKey) return res.status(404).json({ error: "Page introuvable." });
+      if (header && req.get("X-Myri-Console") !== "1") return res.status(403).json({ error: "Requête refusée." });
+      if (signedIn && !consoleSignedIn(req)) return res.status(401).json({ error: "Connectez-vous à la console." });
+      next();
+    };
+  const consoleApi = consoleGate();
+  app.get(["/console", "/console/"], (req, res) => {
+    if (!consoleKey) return res.status(404).type("text/plain").send("Page introuvable.");
+    sendPage(res, page("console.html"), { csp: APP_CSP });
+  });
+  app.post(
+    "/console/api/login",
+    consoleGate({ signedIn: false }),
+    limited("console", 10, 15 * 60000),
+    json,
+    wrap(async (req, res) => {
+      const given = crypto.createHash("sha256").update(String(req.body?.password || "")).digest(),
+        expected = crypto.createHash("sha256").update(config.consolePassword).digest();
+      if (!crypto.timingSafeEqual(given, expected)) {
+        log.warn?.("myri.console.login_failed");
+        throw new PortalError("Mot de passe incorrect.", 401);
+      }
+      const until = now() + CONSOLE_HOURS * 3600000;
+      res.cookie(CONSOLE_COOKIE, until + "." + consoleSignature(until), consoleCookie(req, CONSOLE_HOURS * 3600000));
+      log.info?.("myri.console.login");
+      res.json({ ok: true });
+    }),
+  );
+  app.post("/console/api/logout", consoleGate({ signedIn: false }), (req, res) => {
+    res.clearCookie(CONSOLE_COOKIE, consoleCookie(req));
+    res.json({ ok: true });
+  });
+  async function spaceById(id) {
+    const row = /^[a-z0-9]{8,32}$/.test(String(id))
+      ? (await directory.query(`SELECT ${ROW} FROM demo_trials WHERE id=$1 AND ready_at IS NOT NULL`, [id])).rows[0]
+      : null;
+    if (!row) throw new PortalError("Espace introuvable.", 404);
+    return row;
+  }
+  const suspended = (row) => isClient(row) && new Date(row.expires_at).getTime() <= now();
+  app.get(
+    "/console/api/overview",
+    consoleApi,
+    wrap(async (req, res) => {
+      const rows = (
+        await directory.query(
+          `SELECT ${ROW},(SELECT COUNT(*)::int FROM demo_accounts a WHERE a.trial_id=demo_trials.id) AS accounts
+           FROM demo_trials WHERE ready_at IS NOT NULL ORDER BY (plan='client') DESC, created_at DESC`,
+        )
+      ).rows;
+      res.json({
+        brand: config.brand,
+        modules: Platform.MODULES.map(({ id, label, hint, later }) => ({ id, label, hint, later: !!later })),
+        trialModules: await trialModules(),
+        limits: { trialDays: config.trialDays, maxUsers: config.maxUsers, clientMaxUsers: config.clientMaxUsers, maxTrials: config.maxTrials },
+        spaces: rows.map((r) => ({
+          id: r.id,
+          company: r.company_name,
+          trade: TRADES[r.trade]?.label || r.trade,
+          owner: r.owner_name,
+          email: r.owner_email,
+          createdAt: r.created_at,
+          lastSeenAt: r.last_seen_at,
+          plan: isClient(r) ? "client" : "trial",
+          daysLeft: daysLeft(r, now()),
+          suspended: suspended(r),
+          modules: Array.isArray(r.modules) ? Platform.normalizeModules(r.modules) : null,
+          maxUsers: r.max_users || null,
+          usersLimit: maxUsersOf(r),
+          accounts: r.accounts,
+          brandName: r.brand_name || "",
+          brand: brandOf(r),
+          logo: !!r.brand_logo_type,
+          brandVersion: r.brand_version || 0,
+        })),
+      });
+    }),
+  );
+  // The modules of the trial: new trials, and every space that follows them.
+  app.put(
+    "/console/api/defaults",
+    consoleApi,
+    json,
+    wrap(async (req, res) => {
+      const modules = Platform.normalizeModules(req.body?.modules);
+      await directory.query(
+        `INSERT INTO demo_settings(key,value,updated_at) VALUES('trial_modules',$1,NOW())
+         ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()`,
+        [JSON.stringify(modules)],
+      );
+      trialModulesCache = { at: now(), modules };
+      for (const [id, entry] of [...live]) if (!Array.isArray(entry.row.modules)) await refreshSpace(id);
+      log.info?.("myri.console.trial_modules", modules.join(","));
+      res.json({ ok: true, modules });
+    }),
+  );
+  // One space: modules, formula (trial or client), days of trial, accounts, the client's name.
+  app.patch(
+    "/console/api/spaces/:id",
+    consoleApi,
+    json,
+    wrap(async (req, res) => {
+      const row = await spaceById(req.params.id),
+        b = req.body || {},
+        sets = [],
+        values = [];
+      const set = (column, value) => {
+        values.push(value);
+        sets.push(`${column}=$${values.length}`);
+      };
+      const before = isClient(row) ? "client" : "trial",
+        plan = b.plan === "client" || b.plan === "trial" ? b.plan : before;
+      let expires = null;
+      if (plan !== before) expires = new Date(now() + (plan === "client" ? 100 * 365 : config.trialDays) * DAY);
+      if (b.extendDays != null && b.extendDays !== 0) {
+        if (plan === "client") throw new PortalError("L’accès d’un client ne se termine pas : rien à prolonger.");
+        const n = Number(b.extendDays);
+        if (!Number.isInteger(n) || n < 1 || n > 365) throw new PortalError("Indiquez un nombre de jours entre 1 et 365.");
+        expires = new Date(Math.max(now(), (expires || new Date(row.expires_at)).getTime()) + n * DAY);
+      }
+      if (typeof b.suspended === "boolean" && plan === "client" && b.suspended !== suspended(row))
+        expires = b.suspended ? new Date(now()) : new Date(now() + 100 * 365 * DAY);
+      if (plan !== before) {
+        set("plan", plan);
+        sets.push("brand_version=brand_version+1");
+      }
+      if (expires) {
+        set("expires_at", expires);
+        sets.push("warned_at=NULL");
+      }
+      if ("modules" in b) set("modules", b.modules === null ? null : Platform.normalizeModules(b.modules));
+      if ("maxUsers" in b) {
+        const n = b.maxUsers === null || b.maxUsers === "" ? null : Number(b.maxUsers);
+        if (n !== null && (!Number.isInteger(n) || n < 1 || n > 500)) throw new PortalError("Le nombre de comptes va de 1 à 500.");
+        set("max_users", n);
+      }
+      if ("brandName" in b) {
+        const name = String(b.brandName ?? "").replace(/[<>"\r\n]/g, "").replace(/\s+/g, " ").trim().slice(0, 60);
+        if (name && plan !== "client") throw new PortalError("Le nom propre est réservé aux clients (formule « client »).");
+        set("brand_name", name || null);
+      }
+      if (sets.length) {
+        values.push(row.id);
+        await directory.query(`UPDATE demo_trials SET ${sets.join(",")} WHERE id=$${values.length}`, values);
+      }
+      await refreshSpace(row.id);
+      log.info?.("myri.console.space", row.id, plan);
+      res.json({ ok: true });
+    }),
+  );
+  // The client's logo: PNG, JPEG or WebP (checked on the file's first bytes), 1 MB at most.
+  const LOGO_TYPES = [
+    ["image/png", (b) => b.length > 8 && b.readUInt32BE(0) === 0x89504e47],
+    ["image/jpeg", (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff],
+    ["image/webp", (b) => b.length > 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP"],
+  ];
+  app.get(
+    "/console/api/spaces/:id/logo",
+    consoleGate({ header: false }),
+    wrap(async (req, res) => {
+      const logo = await clientLogo(await spaceById(req.params.id));
+      if (!logo) return res.status(404).json({ error: "Pas de logo." });
+      res.set({ "Cache-Control": "private, no-cache", "Content-Security-Policy": "default-src 'none'" }).type(logo.type).send(logo.data);
+    }),
+  );
+  app.put(
+    "/console/api/spaces/:id/logo",
+    consoleApi,
+    express.json({ limit: "2mb" }),
+    wrap(async (req, res) => {
+      const row = await spaceById(req.params.id);
+      if (!isClient(row)) throw new PortalError("Le logo propre est réservé aux clients (formule « client »).");
+      const m = /^data:[\w/+.-]+;base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body?.dataUrl || ""));
+      const data = m ? Buffer.from(m[1], "base64") : null;
+      const type = data && LOGO_TYPES.find(([, test]) => test(data))?.[0];
+      if (!type) throw new PortalError("Choisissez une image PNG, JPEG ou WebP.");
+      if (data.length > 1024 * 1024) throw new PortalError("L’image dépasse 1 Mo : choisissez-en une plus légère.");
+      await directory.query("UPDATE demo_trials SET brand_logo=$1,brand_logo_type=$2,brand_version=brand_version+1 WHERE id=$3", [data, type, row.id]);
+      logos.delete(row.id);
+      await refreshSpace(row.id);
+      log.info?.("myri.console.logo", row.id, type);
+      res.json({ ok: true });
+    }),
+  );
+  app.delete(
+    "/console/api/spaces/:id/logo",
+    consoleApi,
+    wrap(async (req, res) => {
+      const row = await spaceById(req.params.id);
+      await directory.query("UPDATE demo_trials SET brand_logo=NULL,brand_logo_type=NULL,brand_version=brand_version+1 WHERE id=$1", [row.id]);
+      logos.delete(row.id);
+      await refreshSpace(row.id);
+      res.json({ ok: true });
+    }),
+  );
+  // Deleting a space: a trial only. A client's space (its invoices, kept 10 years) is first put back
+  // on the trial formula, on purpose, and stays suspended or exported in the meantime.
+  app.delete(
+    "/console/api/spaces/:id",
+    consoleApi,
+    json,
+    wrap(async (req, res) => {
+      const row = await spaceById(req.params.id);
+      if (isClient(row)) throw new PortalError("Un espace client ne se supprime pas directement : repassez-le d’abord en formule essai.");
+      if (req.body?.confirm !== true) throw new PortalError("Confirmation requise.");
+      await deleteTrial(row);
+      log.info?.("demo.trial.deleted", row.id, "by-console");
+      res.json({ ok: true });
     }),
   );
 
@@ -890,8 +1271,7 @@ function createDemoServer({
       const url = req.originalUrl.split("?")[0];
       const row = await trialRow(trialFromCookie(req));
       if (!row) return res.status(401).json({ error: "Authentification requise." });
-      if (new Date(row.expires_at).getTime() <= now())
-        return res.status(410).json({ error: "Cet essai gratuit est terminé. Vous pouvez en ouvrir un nouveau sur la page d’inscription." });
+      if (new Date(row.expires_at).getTime() <= now()) return res.status(410).json({ error: endedMessage(row) });
       if (req.method === "GET" && UNAVAILABLE[url]) return res.json(UNAVAILABLE[url]);
       const blocked = BLOCKED.find(([pattern]) => pattern.test(url));
       if (blocked) return res.status(403).json({ error: `${blocked[1]} n’est pas disponible pendant l’essai gratuit.`, demo: true });
@@ -902,7 +1282,9 @@ function createDemoServer({
         await new Promise((resolve, reject) => usersJson(req, res, (error) => (error ? reject(error) : resolve())));
         if (url === "/api/state/users" && !req.body?.payload?.id) {
           const n = (await entry.db.query("SELECT COUNT(*)::int AS n FROM users WHERE deleted_at IS NULL")).rows[0].n;
-          if (n >= config.maxUsers) throw new PortalError(`L’essai gratuit est limité à ${config.maxUsers} comptes.`, 403);
+          const max = maxUsersOf(row);
+          if (n >= max)
+            throw new PortalError(isClient(row) ? `Votre formule comprend ${max} comptes.` : `L’essai gratuit est limité à ${max} comptes.`, 403);
         }
         res.on("finish", () => {
           if (res.statusCode < 400) syncAccounts(entry).catch((e) => log.warn?.("demo.accounts.sync_failed", e?.code || "unknown"));
@@ -942,7 +1324,7 @@ function createDemoServer({
     const t = new Date(now());
     const soon = (
       await directory.query(
-        "SELECT * FROM demo_trials WHERE ready_at IS NOT NULL AND warned_at IS NULL AND expires_at > $1 AND expires_at <= $2",
+        `SELECT ${ROW} FROM demo_trials WHERE plan<>'client' AND ready_at IS NOT NULL AND warned_at IS NULL AND expires_at > $1 AND expires_at <= $2`,
         [t, new Date(now() + config.warnDays * DAY)],
       )
     ).rows;
@@ -966,7 +1348,13 @@ function createDemoServer({
         log.warn?.("demo.reminder.failed", row.id, error?.code || "unknown");
       }
     }
-    const ended = (await directory.query("SELECT * FROM demo_trials WHERE expires_at <= $1 OR (ready_at IS NULL AND created_at < $2)", [t, new Date(now() - 3600000)])).rows;
+    // A client's space never ends by itself: it is closed from the console.
+    const ended = (
+      await directory.query(`SELECT ${ROW} FROM demo_trials WHERE (plan<>'client' AND expires_at <= $1) OR (ready_at IS NULL AND created_at < $2)`, [
+        t,
+        new Date(now() - 3600000),
+      ])
+    ).rows;
     for (const row of ended) {
       try {
         await deleteTrial(row);

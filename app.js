@@ -41,6 +41,8 @@ const same = (a, b) => a != null && b != null && String(a) === String(b);
 let token = sessionStorage.getItem("sgo_session") ? "cookie" : null,
   state = null,
   profile = null,
+  // A Myri space: its name and the modules it leaves out (null in the group's own application).
+  platform = null,
   contacts = [],
   messageStats = {},
   chatHistoryCache = new Map(),
@@ -208,9 +210,13 @@ function tradeKind(c) {
 }
 const hasTrade = (...kinds) => (state?.companies || []).some((c) => c.id !== "group" && kinds.includes(tradeKind(c)) && (profile?.company === "group" || profile?.company === c.id || (profile?.companies || []).includes(c.id)));
 window.SGOTradeKind = tradeKind;
+// The modules a Myri space leaves out (none in the group's own application).
+const moduleOn = (id) => !platform?.modulesOff?.includes(id);
+const appName = () => platform?.name || "Sousa Group One";
 function pageAvailable(k) {
   return (
     !!menus[k] &&
+    !platform?.pagesOff?.includes(k) &&
     (k !== "trade" || hasTrade("electricite", "solaire")) &&
     can(menus[k][1]) &&
     (k !== "users" || (profile?.role === "admin" && profile?.company === "group")) &&
@@ -744,6 +750,7 @@ function clearSession() {
   token = null;
   state = null;
   profile = null;
+  platform = null;
   contacts = [];
   messageStats = {};
   chatHistoryCache.clear();
@@ -781,6 +788,7 @@ async function refresh(renderNow = true) {
     }
     revision = out.revision;
     profile = out.profile;
+    platform = out.platform || null;
     contacts = out.contacts;
     loadLayout();
     sessionStorage.setItem(
@@ -789,6 +797,7 @@ async function refresh(renderNow = true) {
         data: state,
         revision,
         profile,
+        platform,
         contacts,
         messageStats,
         savedAt: new Date().toISOString(),
@@ -804,6 +813,7 @@ async function refresh(renderNow = true) {
         state = cached.data;
         revision = cached.revision || 0;
         profile = cached.profile;
+        platform = cached.platform || null;
         contacts = cached.contacts || [];
         messageStats = cached.messageStats || {};
         document.body.classList.add("offline-mode");
@@ -2667,7 +2677,7 @@ function messagesView() {
           `<div class="message ${mine ? "mine" : "theirs"} ${m.system ? "system-message" : ""} ${m.encryption ? "encrypted-message" : ""} ${m.deletedForAll ? "deleted-message" : ""}" id="msg-${esc(m.id)}" data-message-id="${esc(m.id)}">
             ${m.system ? "" : chatAvatar(mine ? profile : contacts.find((c) => same(c.id, m.senderId)) || { name: m.sender || "Participant" }, "message-avatar")}
             ${m.forwardedFromId ? '<span class="message-forwarded">↪ Transféré</span>' : ""}
-            ${m.system ? '<span class="message-system-label">⚙ Sousa Group One</span>' : ""}
+            ${m.system ? `<span class="message-system-label">⚙ ${esc(appName())}</span>` : ""}
             ${active.kind === "thread" && !mine && !m.system ? `<b class="message-sender">${esc(m.sender || "Participant")}</b>` : ""}
             ${m.deletedForAll ? '<p class="message-deleted-text">🚫 Ce message a été supprimé pour tout le monde.</p>' : `${chatReplyHtml(m, fullList)}${chatAttachmentHtml(m)}${m.encryption ? `<p class="prewrap encrypted-text" data-encrypted-text="${esc(m.id)}">🔐 Déchiffrement…</p>` : m.text ? `<p class="prewrap">${esc(m.text)}</p>` : ""}${m.sharedRef ? `<div class="shared-ref-placeholder" data-shared-ref="${esc(m.id)}"></div>` : ""}`}
             <div class="message-meta"><time datetime="${esc(m.createdAt)}">${esc(chatTime(m.createdAt))}</time>${m.editedAt ? '<span class="message-edited">modifié</span>' : ""}${check}</div>
@@ -5314,7 +5324,7 @@ function exportData(k) {
     .join("\r\n");
   downloadBlob(
     new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }),
-    "Sousa_" + k + ".csv",
+    (platform ? appName().replace(/[^A-Za-z0-9]+/g, "_") : "Sousa") + "_" + k + ".csv",
   );
 }
 document.addEventListener("change", (e) => {
@@ -6775,6 +6785,10 @@ window.SGOChatCore = {
     }),
   getState: () => state,
   getProfile: () => profile,
+  moduleOn,
+  appName,
+  // The name of a Myri space (empty in the group's own application).
+  platformName: () => platform?.name || "",
   getContacts: () => contacts,
   getPage: () => page,
   setPage: (next) => {

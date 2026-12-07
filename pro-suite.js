@@ -54,7 +54,7 @@
   function shell() {
     return `<section class="pro-suite">
       <div class="pro-hero">
-        <div><span>CENTRE DE GESTION</span><h2>Un seul cockpit pour Sousa Group One</h2><p>Actions urgentes, chantiers, planning, activité, sécurité et configuration commerciale.</p></div>
+        <div><span>CENTRE DE GESTION</span><h2>Un seul cockpit pour ${esc(core()?.appName?.() || "Sousa Group One")}</h2><p>Actions urgentes, chantiers, planning, activité, sécurité et configuration commerciale.</p></div>
         <div class="pro-hero-actions">${button("Recherche globale", "search", "", "primary")}</div>
       </div>
       ${tabsMarkup()}
@@ -99,14 +99,19 @@
   }
   function applyConfigToUi(cfg) {
     if (!cfg) return;
-    document.title = cfg.companyName || "Sousa Group One";
+    // In a Myri space, the product's name (or the client's own) leads; the company's name follows.
+    const product = core()?.platformName?.() || "";
+    document.title = product
+      ? cfg.companyName && cfg.companyName !== product ? `${cfg.companyName} — ${product}` : product
+      : cfg.companyName || "Sousa Group One";
     if (cfg.accentColor) document.documentElement.style.setProperty("--accent", cfg.accentColor);
     if (cfg.primaryColor) document.documentElement.style.setProperty("--brand-primary", cfg.primaryColor);
     if (cfg.logoUrl) {
       document.querySelectorAll(".brand-logo").forEach((img) => { img.src = cfg.logoUrl; });
     }
     document.querySelectorAll(".brand b").forEach((el) => {
-      if (cfg.companyName) el.textContent = String(cfg.companyName).replace(/\s+One$/i, "");
+      if (product) el.textContent = product;
+      else if (cfg.companyName) el.textContent = String(cfg.companyName).replace(/\s+One$/i, "");
     });
     const modules = cfg.modules || {};
     document.querySelectorAll("#nav [data-page]").forEach((button) => {

@@ -80,7 +80,7 @@
       <section class="ops-center">
         <div class="ops-hero">
           <div>
-            <span class="ops-eyebrow">Sousa Group One</span>
+            <span class="ops-eyebrow">${esc(core()?.appName?.() || "Sousa Group One")}</span>
             <h2>Pilotage</h2>
             <p>Chantiers, tâches, commercial, stock, interventions, analytics et automatisations.</p>
           </div>

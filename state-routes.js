@@ -1,4 +1,5 @@
 "use strict";
+const { appName } = require("./platform");
 const express = require("express"),
   bcrypt = require("bcryptjs");
 const { randomUUID } = require("node:crypto");
@@ -297,6 +298,8 @@ function routes(db) {
       res.set("Cache-Control", "no-store").json({
         data: view,
         messageStats,
+        // A Myri space: its name and the modules it uses (none of this in the group's own application).
+        ...(req.platform ? { platform: { name: req.platform.name, modulesOff: req.platform.modulesOff, pagesOff: req.platform.pagesOff } } : {}),
         revision: row.revision,
         contacts: users
           .filter(
@@ -368,7 +371,7 @@ function routes(db) {
       senderId: actor.id,
       recipientId: null,
       threadId: thread.id,
-      sender: "Sousa Group One",
+      sender: appName(),
       text,
       system: true,
       readBy: [String(actor.id)],

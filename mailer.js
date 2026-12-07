@@ -1,4 +1,5 @@
 "use strict";
+const { appName } = require("./platform");
 // Outgoing e-mail over SMTP (Gmail with an app password by default), one account per company.
 //   SMTP_USER_<COMPANY> / SMTP_PASS_<COMPANY>  the Gmail address and its 16-character "app
 //       password" for one company, saved under its name without "Sousa", in capitals
@@ -59,7 +60,7 @@ function settings(company) {
     user: found?.user || "",
     pass: String(found?.pass || "").replace(/\s+/g, ""),
     source: found?.source || "",
-    fromName: String(process.env.MAIL_FROM_NAME || "Sousa Group One").replace(/["<>\r\n]/g, "").trim() || "Sousa Group One",
+    fromName: String(process.env.MAIL_FROM_NAME || appName()).replace(/["<>\r\n]/g, "").trim() || appName(),
     replyTo: validEmail(process.env.MAIL_REPLY_TO || "") ? process.env.MAIL_REPLY_TO.trim() : "",
   };
 }

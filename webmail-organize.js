@@ -1,4 +1,5 @@
 "use strict";
+const { appName } = require("./platform");
 // E-mails linked to the application: an e-mail (as a PDF) and its attachments saved in the
 // documents of a site or a client, and reminders (« Me le rappeler »): the conversation leaves
 // the inbox and comes back, unread, at the time chosen, with a notification.
@@ -23,7 +24,7 @@ const MAX_FILE = 10 * 1024 * 1024;
 function messagePdf(view, mailboxLabel) {
   const PDFDocument = require("pdfkit");
   return new Promise((resolve, reject) => {
-    const pdf = new PDFDocument({ size: "A4", margin: 56, info: { Title: printable(view.subject || "E-mail"), Creator: "Sousa Group One" } });
+    const pdf = new PDFDocument({ size: "A4", margin: 56, info: { Title: printable(view.subject || "E-mail"), Creator: appName() } });
     const chunks = [];
     pdf.on("data", (c) => chunks.push(c));
     pdf.on("end", () => resolve(Buffer.concat(chunks)));

@@ -1,4 +1,5 @@
 "use strict";
+const { appName } = require("./platform");
 const express = require("express"),
   bcrypt = require("bcryptjs"),
   jwt = require("jsonwebtoken");
@@ -128,7 +129,7 @@ function routes(db) {
       // Best-effort security alert to previously registered devices.
       require("./messaging-routes")
         .notifyUsers(db, [Number(u.id)], {
-          title: "Nouvelle connexion à Sousa Group One",
+          title: "Nouvelle connexion à " + appName(),
           body: "Une nouvelle session vient d’être ouverte sur " +
             (/iPhone/.test(agent)
               ? "iPhone"

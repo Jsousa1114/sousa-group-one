@@ -1,4 +1,5 @@
 "use strict";
+const { appName } = require("./platform");
 // E-mails laid out with the company's logo and details. The plain text version is always
 // included (some clients and mail programs only show that one). The logo is embedded in the
 // message rather than linked, so it shows even when remote images are blocked.
@@ -24,7 +25,7 @@ function signatureLines(company, settings) {
   const b = company?.billing || {};
   const address = [[b.street, b.buildingNumber].filter(Boolean).join(" "), [b.zip, b.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   return [
-    company?.name || "Sousa Group One",
+    company?.name || appName(),
     address,
     // The e-mail settings first, else the company's own details.
     settings?.signature?.phone || b.phone ? "Tél. " + (settings?.signature?.phone || b.phone) : "",
@@ -47,7 +48,7 @@ function paragraphs(text) {
 // closing: false when the text already ends with a greeting formula (assistant messages).
 function compose({ company, settings, subject, body, button = null, sender = "", closing: withClosing = true }) {
   const lines = signatureLines(company, settings);
-  const name = company?.name || "Sousa Group One";
+  const name = company?.name || appName();
   const closing = withClosing ? `Meilleures salutations\n${sender ? sender + "\n" : ""}${name}` : "";
   const text = [String(body || "").trim(), button ? `${button.label} : ${button.url}` : "", closing, "—\n" + lines.join("\n")].filter(Boolean).join("\n\n");
   const logo = logoFor(company);

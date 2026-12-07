@@ -1135,6 +1135,8 @@
   const ic = (name) => window.SGOIcon?.(name) || "";
   const isClient = () => profile().role === "client";
   const aiReady = () => !!aiStatus?.providerConfigured;
+  // A Myri space can leave the assistant out: no button, no card, no call.
+  const aiOff = () => core()?.moduleOn?.("ai") === false;
 
   // Phone photos are often 3–10 MB: shrink them to a size that is plenty for reading a document.
   async function readImage(file, maxSide = 2000) {
@@ -1859,7 +1861,7 @@
     );
   }
   function addProjectButton() {
-    if (isClient()) return;
+    if (isClient() || aiOff()) return;
     // The project sheet has its own row of actions: the assistant's join it.
     const tools = document?.querySelector?.("#modalBody [data-project-tools]");
     if (tools) {
@@ -1928,7 +1930,7 @@
   // ----- Documents: summary and questions -----
   let docSession = null;
   function addDocumentButtons(root = document) {
-    if (isClient() || !aiReady()) return;
+    if (isClient() || aiOff() || !aiReady()) return;
     for (const download of root?.querySelectorAll?.('#content [data-action="download"][data-id], #modalBody [data-action="download"][data-id]') || []) {
       if (download.parentElement.querySelector(`[data-p3-doc="${window.CSS?.escape ? window.CSS.escape(download.dataset.id) : download.dataset.id}"]`)) continue;
       download.insertAdjacentHTML("afterend", ` <button type="button" class="btn secondary ai-action" data-p3-doc="${esc(download.dataset.id)}">${ic("sparkle")}<span>Résumer</span></button>`);
@@ -2004,7 +2006,7 @@
   }
 
   function afterRender() {
-    if (!profile()?.id || isClient()) return removeLauncher();
+    if (!profile()?.id || isClient() || aiOff()) return removeLauncher();
     ensureLauncher();
     addBriefingCard();
     ensureStatus().then(() => {

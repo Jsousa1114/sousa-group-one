@@ -1,4 +1,5 @@
 "use strict";
+const { appName } = require("./platform");
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const { auth } = require("./auth-middleware");
@@ -433,7 +434,7 @@ function routes(db) {
       res.json({
         secret,
         uri: otpauthUri(secret, req.user.email),
-        issuer: "Sousa Group One",
+        issuer: appName(),
       });
     }),
   );

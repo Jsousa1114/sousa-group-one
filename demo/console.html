@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0B0B0C" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Console — {{BRAND}}</title>
+    <link rel="icon" type="image/png" href="/demo/logo.png" />
+    <link rel="stylesheet" href="/demo/demo.css?v={{V}}" />
+    <script src="/demo/console.js?v={{V}}" defer></script>
+  </head>
+  <body class="portal console" data-page="console">
+    <header class="portal-top">
+      <span class="portal-brand"><img src="/demo/logo.png" alt="" /><span>{{BRAND}} · Console</span></span>
+      <button type="button" id="consoleLogout" class="portal-link console-link" hidden>Se déconnecter</button>
+    </header>
+    <main class="console-main">
+      <section id="consoleLogin" class="portal-card console-login">
+        <form id="consoleLoginForm" novalidate>
+          <h1 class="console-title">Console du propriétaire</h1>
+          <p class="console-muted">Les espaces de vos essais et de vos clients : leurs modules, leur formule, leur nom et leur logo.</p>
+          <label for="consolePassword">Mot de passe de la console</label>
+          <input id="consolePassword" type="password" autocomplete="current-password" required />
+          <p id="consoleLoginError" class="portal-error" role="alert"></p>
+          <button class="portal-btn" type="submit">Ouvrir la console</button>
+        </form>
+      </section>
+      <div id="consoleApp" hidden>
+        <section class="console-section" aria-labelledby="defaultsTitle">
+          <div class="console-head">
+            <div>
+              <h2 id="defaultsTitle">Modules de l’essai gratuit</h2>
+              <p class="console-muted">Ce que voient les nouveaux essais, et chaque espace réglé sur « comme l’essai ».</p>
+            </div>
+            <button type="button" id="saveDefaults" class="console-btn primary">Enregistrer</button>
+          </div>
+          <div id="defaultModules" class="console-modules"></div>
+          <p id="defaultsStatus" class="console-status" role="status"></p>
+        </section>
+        <section class="console-section" aria-labelledby="spacesTitle">
+          <div class="console-head">
+            <div>
+              <h2 id="spacesTitle">Espaces</h2>
+              <p id="spacesSummary" class="console-muted"></p>
+            </div>
+            <div class="console-filter" role="group" aria-label="Afficher">
+              <button type="button" data-filter="all" aria-pressed="true">Tous</button>
+              <button type="button" data-filter="trial" aria-pressed="false">Essais</button>
+              <button type="button" data-filter="client" aria-pressed="false">Clients</button>
+            </div>
+          </div>
+          <div id="spaces" class="console-spaces"></div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

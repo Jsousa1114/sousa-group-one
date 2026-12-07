@@ -1,4 +1,5 @@
 "use strict";
+const { appName } = require("./platform");
 const Contacts = require("./contacts");
 // Writing in the « Boîte mail »: the formatted text (cleaned), the signature with the company's
 // logo, the attachments (files, the original's, the application's invoices, quotes and
@@ -316,7 +317,7 @@ function draftSource(box, payload) {
   const meta = Buffer.from(JSON.stringify({ mode: payload.mode, ref: payload.ref, quote: payload.quote, signature: payload.signature })).toString("base64");
   return new Promise((resolve, reject) => {
     const node = new MailComposer({
-      from: { name: box.own ? box.names[0] : process.env.MAIL_FROM_NAME || "Sousa Group One", address: box.address },
+      from: { name: box.own ? box.names[0] : process.env.MAIL_FROM_NAME || appName(), address: box.address },
       to: payload.to,
       cc: payload.cc,
       bcc: payload.bcc,

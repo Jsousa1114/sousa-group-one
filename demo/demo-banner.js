@@ -1,7 +1,7 @@
 "use strict";
-// « Essai gratuit », inside the application: the name of the trial's company instead of the
-// group's, the sign-in page of the trial, and the banner with « Inviter mon équipe »,
-// « Tout effacer » and « Supprimer l'essai » (the administrator of the trial only).
+// Myri, inside the application: the name of the space (Myri's, or a client's own), its sign-in
+// page, and, during a free trial, the banner with « Inviter mon équipe », « Tout effacer » and
+// « Supprimer l'essai » (the administrator of the trial only). A client's space has no banner.
 (() => {
   const $ = (selector, root = document) => root.querySelector(selector);
   const el = (tag, props = {}, ...children) => {
@@ -28,33 +28,48 @@
   const days = (n) => (n > 1 ? `${n} jours restants` : n === 1 ? "Dernier jour" : "Se termine aujourd’hui");
 
   // --- Before signing in --------------------------------------------------------------------
-  function signInPage(status) {
-    const company = status.trial ? status.company : "";
-    document.title = company ? `${company} — Essai gratuit` : `Essai gratuit — ${status.brand}`;
+  let client = false;
+  function brandName(name) {
     for (const brand of document.querySelectorAll(".brand")) {
-      const name = $("b", brand),
+      const b = $("b", brand),
         tag = $("span", brand);
-      if (name) name.textContent = company || status.brand;
-      if (tag) tag.textContent = "ESSAI";
+      if (b) b.textContent = name;
+      if (tag && client) tag.remove();
+      else if (tag) tag.textContent = "ESSAI";
     }
-    for (const img of document.querySelectorAll(".brand-logo, .login-logo")) img.alt = company || status.brand;
-    // On a phone the big title is hidden: the card itself says whose trial it is.
+  }
+  function signInPage(status) {
+    client = status.plan === "client";
+    const company = status.trial && !client ? status.company : "";
+    document.title = client ? status.brand : company ? `${company} — Essai gratuit · ${status.brand}` : `Essai gratuit — ${status.brand}`;
+    brandName(status.brand);
+    for (const img of document.querySelectorAll(".brand-logo, .login-logo")) img.alt = status.brand;
+    // On a phone the big title is hidden: the card itself says whose space it is.
     for (const eyebrow of document.querySelectorAll(".login-card .eyebrow"))
       eyebrow.textContent = company ? `${company} · Essai gratuit`.toUpperCase() : status.brand.toUpperCase();
     const hero = $(".login .hero");
     if (hero) {
-      $(".pill", hero).textContent = "ESSAI GRATUIT";
+      $(".pill", hero).textContent = client ? status.brand.toUpperCase() : "ESSAI GRATUIT";
       const title = $("h1", hero);
-      title.replaceChildren(company || "Votre essai gratuit", el("br"), el("span", { textContent: status.trial ? days(status.daysLeft) + "." : "Connectez-vous." }));
-      $("p", hero).textContent = "Rien ne quitte l’application pendant l’essai : aucun e-mail, SMS ni message n’est envoyé.";
+      if (client) {
+        title.replaceChildren(status.brand, el("br"), el("span", { textContent: "Connectez-vous." }));
+        $("p", hero).textContent = "Devis, chantiers, planning, heures et factures, au même endroit.";
+      } else {
+        title.replaceChildren(company || "Votre essai gratuit", el("br"), el("span", { textContent: status.trial ? days(status.daysLeft) + "." : "Connectez-vous." }));
+        $("p", hero).textContent = "Rien ne quitte l’application pendant l’essai : aucun e-mail, SMS ni message n’est envoyé.";
+      }
     }
     const help = $(".login-help");
     if (help)
       help.replaceChildren(
-        "Mot de passe oublié ? Demandez à l’administrateur de votre essai de le changer. ",
-        el("br"),
-        "Pas encore d’essai ? ",
-        el("a", { href: "/essai", textContent: "Créer un essai gratuit" }),
+        ...(client
+          ? ["Mot de passe oublié ? Demandez à l’administrateur de votre entreprise de le changer."]
+          : [
+              "Mot de passe oublié ? Demandez à l’administrateur de votre essai de le changer. ",
+              el("br"),
+              "Pas encore d’essai ? ",
+              el("a", { href: "/essai", textContent: "Créer un essai gratuit" }),
+            ]),
       );
     if (status.expired) ended();
   }
@@ -64,13 +79,20 @@
       el(
         "div",
         { className: "demo-ended", role: "alertdialog" },
-        el(
-          "div",
-          {},
-          el("h2", { textContent: "Votre essai gratuit est terminé" }),
-          el("p", { textContent: "Ses données ont été ou vont être effacées. Merci d’avoir essayé l’application !" }),
-          el("a", { href: "/essai?termine=1", textContent: "Ouvrir un nouvel essai" }),
-        ),
+        client
+          ? el(
+              "div",
+              {},
+              el("h2", { textContent: "L’accès de votre entreprise est suspendu" }),
+              el("p", { textContent: "Vos données sont conservées. Contactez-nous pour rétablir l’accès." }),
+            )
+          : el(
+              "div",
+              {},
+              el("h2", { textContent: "Votre essai gratuit est terminé" }),
+              el("p", { textContent: "Ses données ont été ou vont être effacées. Merci d’avoir essayé l’application !" }),
+              el("a", { href: "/essai?termine=1", textContent: "Ouvrir un nouvel essai" }),
+            ),
       ),
     );
   }
@@ -177,6 +199,8 @@
     const main = $("main.main"),
       top = $("header.topbar", main || document);
     if (!main || !top || !info) return;
+    // A client's space: no banner of the trial.
+    if (info.plan === "client") return bar?.remove(), (bar = null);
     if (!bar) {
       bar = el("div", { className: "demo-bar", role: "region", ariaLabel: "Essai gratuit" });
       top.after(bar);
@@ -204,7 +228,8 @@
   async function signedIn() {
     try {
       info = await call("/api/demo/info");
-      for (const brand of document.querySelectorAll(".brand b")) brand.textContent = info.company;
+      client = info.plan === "client";
+      brandName(info.brand);
       renderBar();
     } catch (e) {
       if (e.status === 410) ended();

@@ -1,4 +1,5 @@
 "use strict";
+const { appName } = require("./platform");
 const Contacts = require("./contacts");
 // E-mails sent by the application: invoices and quotes with their PDF, messages prepared with
 // the assistant, payment reminders, quote follow-ups, appointment confirmations, client portal
@@ -556,8 +557,8 @@ function routes(db) {
       const from = mailer.sender(account);
       if (!from) D.fail(`Aucune adresse Gmail n’est configurée pour ${co?.name || "l’envoi"}.`, 503);
       const to = text(req.body?.to, 254) || from.address;
-      const body = `Bonjour,\n\nCet e-mail confirme que l’application Sousa Group One peut envoyer des e-mails${co ? " pour " + co.name : ""} depuis ${from.address}.\n\nEnvoyé par ${req.user.name || "un utilisateur"} le ${new Date().toLocaleString("fr-CH", { timeZone: "Europe/Zurich" })}.`;
-      const subject = `Test d’envoi · ${co?.name || "Sousa Group One"}`;
+      const body = `Bonjour,\n\nCet e-mail confirme que l’application ${appName()} peut envoyer des e-mails${co ? " pour " + co.name : ""} depuis ${from.address}.\n\nEnvoyé par ${req.user.name || "un utilisateur"} le ${new Date().toLocaleString("fr-CH", { timeZone: "Europe/Zurich" })}.`;
+      const subject = `Test d’envoi · ${co?.name || appName()}`;
       if (co) await deliver(db, view, { entry: { kind: "test", company: company, createdBy: req.user.id }, to, companyId: co.id, subject, body });
       else await sendLogged(db, { kind: "test", createdBy: req.user.id }, { to, subject, text: body, company: account });
       res.json({ ok: true, to, from: from.address });
@@ -942,7 +943,7 @@ function publicRoutes(db) {
       to: user.email,
       companyId,
       subject: "Réinitialisation de votre mot de passe",
-      body: `Bonjour ${user.name || ""},\n\nVous avez demandé à changer le mot de passe de votre compte Sousa Group One. Choisissez-en un nouveau avec le bouton ci-dessous (lien valable 1 heure, utilisable une seule fois).\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez ce message : votre mot de passe actuel reste valable.`,
+      body: `Bonjour ${user.name || ""},\n\nVous avez demandé à changer le mot de passe de votre compte ${appName()}. Choisissez-en un nouveau avec le bouton ci-dessous (lien valable 1 heure, utilisable une seule fois).\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez ce message : votre mot de passe actuel reste valable.`,
       button: { label: "Choisir un nouveau mot de passe", url: `${base}/?reset=${token}` },
     });
   }

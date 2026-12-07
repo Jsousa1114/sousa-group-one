@@ -1,4 +1,5 @@
 "use strict";
+const { appName } = require("./platform");
 const Contacts = require("./contacts");
 
 const express = require("express");
@@ -1217,7 +1218,7 @@ function routes(db) {
     const chunks = [];
     pdf.on("data", (chunk) => chunks.push(chunk));
     const done = new Promise((resolve, reject) => { pdf.on("end", resolve); pdf.on("error", reject); });
-    pdf.fontSize(20).text(company?.name || "Sousa Group One");
+    pdf.fontSize(20).text(company?.name || appName());
     pdf.moveDown(0.3).fontSize(14).text("Procès-verbal de réception");
     pdf.moveDown().fontSize(10).text(`Chantier : ${project.id} — ${project.title}`);
     pdf.text(`Client : ${client?.name || "—"}`);
@@ -1230,7 +1231,7 @@ function routes(db) {
       pdf.moveDown().fontSize(12).text("Observations", { underline: true });
       pdf.moveDown(0.3).fontSize(10).text(acceptance.notes);
     }
-    pdf.moveDown().fontSize(8).fillColor("#555555").text("Document généré par Sousa Group One. La trace de signature et l'horodatage sont conservés dans l'historique du chantier.");
+    pdf.moveDown().fontSize(8).fillColor("#555555").text("Document généré par " + appName() + ". La trace de signature et l'horodatage sont conservés dans l'historique du chantier.");
     pdf.end();
     await done;
     res.set({
@@ -1317,7 +1318,7 @@ function routes(db) {
     const chunks = [];
     pdf.on("data", (chunk) => chunks.push(chunk));
     const done = new Promise((resolve, reject) => { pdf.on("end", resolve); pdf.on("error", reject); });
-    pdf.fontSize(20).text(company?.name || "Sousa Group One");
+    pdf.fontSize(20).text(company?.name || appName());
     pdf.moveDown(0.3).fontSize(14).text("Rapport d'intervention");
     pdf.moveDown().fontSize(10).text(`N° ${order.id}`);
     pdf.text(`Date : ${order.scheduled_at ? new Date(order.scheduled_at).toLocaleString("fr-CH", { timeZone: "Europe/Zurich" }) : "—"}`);

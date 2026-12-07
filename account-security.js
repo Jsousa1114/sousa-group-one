@@ -1,4 +1,5 @@
 "use strict";
+const { appName } = require("./platform");
 const {
   randomBytes,
   createHmac,
@@ -110,7 +111,7 @@ function decryptTotpSecret(secret) {
   ]).toString("utf8");
 }
 function otpauthUri(secret, email) {
-  const issuer = "Sousa Group One";
+  const issuer = appName();
   return (
     "otpauth://totp/" +
     encodeURIComponent(issuer + ":" + email) +

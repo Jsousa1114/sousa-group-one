@@ -255,7 +255,7 @@
     else if(kind==="employee-history"){
       modal("Historique salarié",`<div class="p1-actions"><select id="p1HistoryEmployee">${employeeOptions()}</select>${btn("Afficher","show-employee-history","","primary")}</div><div id="p1HistoryResult"></div>`);
     }
-    else if(kind==="integration") modal("Connecteur "+String(attrs.provider||"").toUpperCase(),`<form id="p1Form" data-kind="integration"><input type="hidden" name="provider" value="${esc(attrs.provider||"")}"><label class="p1-check"><input type="checkbox" name="enabled"> Activer dans Sousa Group One</label><label>Mode<select name="mode"><option value="manual">Manuel</option><option value="export">Export</option><option value="api">API</option></select></label><label>Libellé<input name="label"></label><p class="muted">Aucun secret API n’est stocké ici. La clé doit être configurée côté serveur.</p><button class="btn primary" type="submit">Enregistrer</button></form>`);
+    else if(kind==="integration") modal("Connecteur "+String(attrs.provider||"").toUpperCase(),`<form id="p1Form" data-kind="integration"><input type="hidden" name="provider" value="${esc(attrs.provider||"")}"><label class="p1-check"><input type="checkbox" name="enabled"> Activer dans ${esc(core()?.appName?.() || "Sousa Group One")}</label><label>Mode<select name="mode"><option value="manual">Manuel</option><option value="export">Export</option><option value="api">API</option></select></label><label>Libellé<input name="label"></label><p class="muted">Aucun secret API n’est stocké ici. La clé doit être configurée côté serveur.</p><button class="btn primary" type="submit">Enregistrer</button></form>`);
   }
 
   async function submit(form){

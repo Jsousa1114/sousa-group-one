@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Installation guidée de l'« Essai gratuit » : remplit deploy/demo/.env en posant des questions.
+# Installation guidée de Myri (essai gratuit et location) : remplit deploy/myri/.env en posant des questions.
 # Les secrets se tapent sans s'afficher et ne sont jamais écrits à l'écran ni dans l'historique.
 # On peut le relancer quand on veut : Entrée garde la valeur déjà enregistrée.
 #
-#   cd /home/sousa/sousa-group-one && bash deploy/demo/setup.sh
+#   cd /home/sousa/sousa-group-one && bash deploy/myri/setup.sh
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
 
-ENV_FILE=deploy/demo/.env
-EXAMPLE=deploy/demo/.env.example
+ENV_FILE=deploy/myri/.env
+EXAMPLE=deploy/myri/.env.example
 REAL_ENV=deploy/local/.env
-COMPOSE="docker compose -f deploy/demo/docker-compose.yml --profile tunnel"
+COMPOSE="docker compose -f deploy/myri/docker-compose.yml --profile tunnel"
 
 [ -f "$ENV_FILE" ] || cp "$EXAMPLE" "$ENV_FILE"
 chmod 600 "$ENV_FILE"
@@ -85,15 +85,52 @@ ask_secret() {
 
 check_url() {
   local url="${1%/}"
-  case "$url" in https://*.*) ;; *) echo "  L'adresse doit ressembler à https://essai.votre-domaine.ch" && return 1 ;; esac
+  case "$url" in https://*.*) ;; *) echo "  L'adresse doit ressembler à https://app.myri.ch" && return 1 ;; esac
   case "$url" in *" "* | */*/*/*) echo "  Seulement l'adresse, sans espace ni chemin (pas de /essai à la fin)." && return 1 ;; esac
 }
 check_email() { printf '%s' "$1" | grep -Eq '^[^[:space:]@<>"]+@[^[:space:]@<>"]+\.[A-Za-z]{2,}$' || { echo "  Ce n'est pas une adresse e-mail valable." && return 1; }; }
 check_token() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9._~+/=:-]{10,}$' || { echo "  Cela ne ressemble pas à la bonne valeur : recopiez-la depuis Cloudflare / le fournisseur." && return 1; }; }
+# The console's password: typed twice, never displayed; Entrée keeps the current one. Without the
+# characters Docker would read in a .env file.
+ask_console_password() {
+  local current first second
+  current="$(get_value DEMO_CONSOLE_PASSWORD)"
+  while true; do
+    if [ -n "$current" ]; then
+      read -rsp "Mot de passe de la console (déjà enregistré : Entrée pour le garder) : " first || first=""
+    else
+      read -rsp "Mot de passe de la console, 12 caractères au moins (rien ne s'affiche) : " first || first=""
+    fi
+    echo
+    if [ -z "$first" ]; then
+      [ -n "$current" ] && echo "  → gardé." || echo "  → laissé vide pour l'instant : pas de console."
+      return 0
+    fi
+    if [ "${#first}" -lt 12 ]; then
+      echo "  Au moins 12 caractères."
+      continue
+    fi
+    case "$first" in
+      *[[:space:]]* | *[\"\'\\\$\`]*)
+        echo "  Sans espace, guillemet, barre oblique inverse, dollar ni accent grave."
+        continue
+        ;;
+    esac
+    read -rsp "Retapez-le pour confirmer : " second || second=""
+    echo
+    if [ "$first" != "$second" ]; then
+      echo "  Les deux ne sont pas identiques : recommencez."
+      continue
+    fi
+    set_value DEMO_CONSOLE_PASSWORD "$first"
+    echo "  → enregistré."
+    return 0
+  done
+}
 check_gmail_pass() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9]{8,}$' || { echo "  Le mot de passe d'application Gmail fait 16 lettres (les espaces sont enlevés tout seuls)." && return 1; }; }
 
 echo
-echo "=== Essai gratuit : réglages (fichier $ENV_FILE) ==="
+echo "=== Myri : réglages (fichier $ENV_FILE) ==="
 echo "Appuyez sur Entrée pour garder la valeur proposée entre crochets."
 echo
 
@@ -108,13 +145,13 @@ done
 # 2. Address, name and who offers the trial.
 echo
 echo "— L'adresse et les pages légales —"
-ask DEMO_PUBLIC_URL "Adresse de l'essai sur Internet (ex. https://essai.votre-domaine.ch)" check_url
+ask DEMO_PUBLIC_URL "Adresse de Myri sur Internet (ex. https://app.myri.ch)" check_url
 if [ -n "${REPLY:-}" ]; then
   url="${REPLY%/}"
   set_value DEMO_PUBLIC_URL "$url"
 fi
 REPLY=""
-ask DEMO_BRAND "Nom affiché sur les pages de l'essai" "" "Sousa Group One"
+ask DEMO_BRAND "Nom de la plateforme (affiché aux essais et aux clients sans nom propre)" "" "Myri"
 [ -n "$REPLY" ] && set_value DEMO_BRAND "$(quoted "$REPLY")"
 REPLY=""
 ask DEMO_LEGAL_NAME "Nom officiel de votre entreprise (ex. Sousa Group Sàrl)"
@@ -127,7 +164,12 @@ ask DEMO_CONTACT_EMAIL "Adresse e-mail de contact affichée aux visiteurs" check
 [ -n "$REPLY" ] && set_value DEMO_CONTACT_EMAIL "$REPLY"
 REPLY=""
 
-# 3. The mailbox that sends the confirmation links.
+# 3. The owner's console (/console).
+echo
+echo "— La console du propriétaire (modules, formules, nom et logo des clients) —"
+ask_console_password
+
+# 4. The mailbox that sends the confirmation links.
 echo
 echo "— La boîte e-mail qui envoie les liens de confirmation (Gmail conseillé) —"
 ask DEMO_MAIL_USER "Adresse Gmail qui envoie les e-mails" check_email
@@ -135,26 +177,26 @@ ask DEMO_MAIL_USER "Adresse Gmail qui envoie les e-mails" check_email
 REPLY=""
 ask_secret DEMO_MAIL_PASS "Mot de passe d'application Gmail (16 lettres)" check_gmail_pass
 
-# 4. Cloudflare: robot check and tunnel.
+# 5. Cloudflare: robot check and tunnel.
 echo
 echo "— Cloudflare —"
 ask TURNSTILE_SITE_KEY "Turnstile : Site Key (clé publique, elle peut s'afficher)" check_token
 [ -n "$REPLY" ] && set_value TURNSTILE_SITE_KEY "$REPLY"
 REPLY=""
 ask_secret TURNSTILE_SECRET "Turnstile : Secret Key" check_token
-ask_secret DEMO_TUNNEL_TOKEN "Jeton du tunnel « sgo-essai »" check_token
+ask_secret DEMO_TUNNEL_TOKEN "Jeton du tunnel « myri »" check_token
 
-# 5. The AI assistant of the trials.
+# 6. The AI assistant of the spaces.
 echo
 ai_daily="$(unquoted "$(get_value DEMO_AI_DAILY)")"
-echo "— L'assistant IA dans les essais (limité à ${ai_daily:-20} demandes par jour et par entreprise) —"
+echo "— L'assistant IA dans Myri (limité à ${ai_daily:-20} demandes par jour et par entreprise) —"
 ai_keys="AI_API_URL AI_API_KEY OPENAI_API_KEY AI_MODEL AI_FALLBACK_MODEL AI_REASONING_EFFORT"
 real_has_ai=""
 if [ -r "$REAL_ENV" ] && { [ -n "$(get_value AI_API_KEY "$REAL_ENV")" ] || [ -n "$(get_value OPENAI_API_KEY "$REAL_ENV")" ]; }; then real_has_ai=1; fi
-if [ -n "$(get_value AI_API_KEY)$(get_value OPENAI_API_KEY)" ]; then echo "(Une clé IA est déjà enregistrée pour l'essai.)"; fi
+if [ -n "$(get_value AI_API_KEY)$(get_value OPENAI_API_KEY)" ]; then echo "(Une clé IA est déjà enregistrée pour Myri.)"; fi
 echo "  1) Reprendre les réglages IA de votre application ($REAL_ENV)${real_has_ai:+ — conseillé}"
-echo "  2) Taper une autre clé, réservée à l'essai"
-echo "  3) Pas d'IA dans les essais"
+echo "  2) Taper une autre clé, réservée à Myri"
+echo "  3) Pas d'IA dans Myri"
 echo "  Entrée) Ne rien changer"
 read -rp "Votre choix : " choice || choice=""
 case "$choice" in
@@ -189,7 +231,7 @@ case "$choice" in
     ;;
 esac
 
-# 6. Summary, without any value.
+# 7. Summary, without any value.
 echo
 echo "=== Résumé (les valeurs ne sont pas affichées) ==="
 missing=0
@@ -202,10 +244,10 @@ line() {
     echo "  ✔ $label"
   fi
 }
-line DEMO_POSTGRES_PASSWORD "Mot de passe de la base des essais" 1
+line DEMO_POSTGRES_PASSWORD "Mot de passe de la base de Myri" 1
 line JWT_SECRET "Secret des connexions" 1
-line DEMO_SECRET "Secret des cookies d'essai" 1
-line DEMO_PUBLIC_URL "Adresse de l'essai" 1
+line DEMO_SECRET "Secret des cookies" 1
+line DEMO_PUBLIC_URL "Adresse de Myri" 1
 line DEMO_LEGAL_NAME "Nom officiel de l'entreprise" 1
 line DEMO_LEGAL_ADDRESS "Adresse postale" 0
 line DEMO_CONTACT_EMAIL "E-mail de contact" 1
@@ -214,6 +256,7 @@ line DEMO_MAIL_PASS "Mot de passe d'application Gmail" 1
 line TURNSTILE_SITE_KEY "Turnstile Site Key" 1
 line TURNSTILE_SECRET "Turnstile Secret Key" 1
 line DEMO_TUNNEL_TOKEN "Jeton du tunnel" 1
+line DEMO_CONSOLE_PASSWORD "Mot de passe de la console" 0
 if [ -n "$(get_value AI_API_KEY)$(get_value OPENAI_API_KEY)" ]; then echo "  ✔ Assistant IA"; else echo "  · Assistant IA : désactivé"; fi
 echo
 
@@ -223,13 +266,14 @@ if [ "$missing" -gt 0 ]; then
 fi
 
 echo "Tout est rempli."
-read -rp "Démarrer (ou mettre à jour) l'essai maintenant ? [o/N] : " start || start=""
+read -rp "Démarrer (ou mettre à jour) Myri maintenant ? [o/N] : " start || start=""
 case "$start" in
   o | O | oui | Oui | OUI)
     $COMPOSE up -d --build
     $COMPOSE ps
     echo
-    echo "Ouvrez $(unquoted "$(get_value DEMO_PUBLIC_URL)")/essai dans quelques secondes."
+    echo "Dans quelques secondes : $(unquoted "$(get_value DEMO_PUBLIC_URL)")/essai (inscription)"
+    if [ -n "$(get_value DEMO_CONSOLE_PASSWORD)" ]; then echo "et $(unquoted "$(get_value DEMO_PUBLIC_URL)")/console (votre console)."; fi
     ;;
   *)
     echo "Pour démarrer plus tard :"

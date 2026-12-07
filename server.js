@@ -5,8 +5,11 @@ const path = require("node:path"),
   compression = require("compression");
 const { pool, migrate } = require("./db");
 const { readiness } = require("./production-readiness");
-function createApp(db = pool) {
+// options.platform: a Myri space (platform.js) — its name and its modules. Without it (the group's own
+// application), every module is there.
+function createApp(db = pool, options = {}) {
   const app = express();
+  const platform = options.platform ? require("./platform").platformSettings(options.platform) : null;
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
   const rateBuckets = new Map();
@@ -70,6 +73,13 @@ function createApp(db = pool) {
   // SMS from the phones arrive signed: the exact bytes are kept to check the signature.
   app.use("/api/phone/sms/hook", express.raw({ type: "*/*", limit: "2mb" }));
   app.use(express.json({ limit: "8mb" }));
+  if (platform) {
+    app.use((req, res, next) => {
+      req.platform = platform;
+      next();
+    });
+    app.use(require("./platform").moduleGuard(platform));
+  }
   app.get("/healthz", async (req, res) => {
     try {
       await db.query("SELECT 1");

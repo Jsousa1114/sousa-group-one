@@ -1,4 +1,5 @@
 "use strict";
+const { appName } = require("./platform");
 const Contacts = require("./contacts");
 const express = require("express");
 const { randomUUID, createHmac } = require("node:crypto");
@@ -211,7 +212,7 @@ async function insertNotification(db, userIds, payload) {
         randomUUID(),
         userId,
         String(payload.category || "system").slice(0, 60),
-        String(payload.title || "Sousa Group One").slice(0, 200),
+        String(payload.title || appName()).slice(0, 200),
         String(payload.body || "").slice(0, 1000),
         String(payload.url || "").slice(0, 1000),
         payload.entityType ? String(payload.entityType).slice(0, 80) : null,

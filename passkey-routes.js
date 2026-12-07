@@ -1,4 +1,5 @@
 "use strict";
+const { appName } = require("./platform");
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
@@ -39,7 +40,7 @@ function webauthnConfig(req) {
   return {
     rpID,
     origin,
-    rpName: String(process.env.WEBAUTHN_RP_NAME || "Sousa Group One").slice(
+    rpName: String(process.env.WEBAUTHN_RP_NAME || appName()).slice(
       0,
       120,
     ),
@@ -121,7 +122,7 @@ async function issuePasskeySession(db, req, res, user) {
   require("./messaging-routes")
     .notifyUsers(db, [Number(user.id)], {
       title: "Connexion par passkey",
-      body: "Une nouvelle session vient d’être ouverte sur Sousa Group One.",
+      body: "Une nouvelle session vient d’être ouverte sur " + appName() + ".",
       url: "/?open=settings",
       tag: "security-passkey-login-" + sid,
       category: "security",

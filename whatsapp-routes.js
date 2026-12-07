@@ -1,4 +1,5 @@
 "use strict";
+const { appName } = require("./platform");
 const Contacts = require("./contacts");
 // Routes of the « WhatsApp » page (/api/whatsapp): linking the number (administrators of the
 // group), who may open it, conversations and messages stored by whatsapp.js, sending (10 seconds
@@ -74,7 +75,7 @@ const swissDateTime = (iso) =>
 function transcriptPdf(chat, messages) {
   const PDFDocument = require("pdfkit");
   return new Promise((resolve, reject) => {
-    const pdf = new PDFDocument({ size: "A4", margin: 56, info: { Title: printable("WhatsApp " + chat.name), Creator: "Sousa Group One" } });
+    const pdf = new PDFDocument({ size: "A4", margin: 56, info: { Title: printable("WhatsApp " + chat.name), Creator: appName() } });
     const chunks = [];
     pdf.on("data", (c) => chunks.push(c));
     pdf.on("end", () => resolve(Buffer.concat(chunks)));
